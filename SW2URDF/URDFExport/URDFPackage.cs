@@ -47,7 +47,7 @@ namespace SW2URDF.URDFExport
         public string WindowsCMakeLists { get; }
         public string WindowsConfigYAML { get; }
 
-        public URDFPackage(string name, string dir)
+        public URDFPackage(string name, string dir, bool useRelativePaths = false)
         {
             if (string.IsNullOrWhiteSpace(name))
             {
@@ -60,9 +60,9 @@ namespace SW2URDF.URDFExport
 
             PackageName = name;
             PackageDirectory = @"package://" + name + @"/";
-            MeshesDirectory = PackageDirectory + @"meshes/";
+            MeshesDirectory = useRelativePaths ? "../meshes/" : PackageDirectory + @"meshes/";
             RobotsDirectory = PackageDirectory + @"urdf/";
-            TexturesDirectory = PackageDirectory + @"textures/";
+            TexturesDirectory = useRelativePaths ? "../textures/" : PackageDirectory + @"textures/";
             LaunchDirectory = PackageDirectory + @"launch/";
             ConfigDirectory = PackageDirectory + @"config/";
 

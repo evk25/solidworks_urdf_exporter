@@ -51,6 +51,11 @@ namespace SW2URDF.UI
         private Font fontRegular;
         private Font fontBold;
 
+        private Panel panelExportSettings;
+        private TextBox textBoxUrdfName;
+        private CheckBox checkBoxUseRelativePaths;
+        private Label labelPathPreview;
+
         public AssemblyExportForm(SldWorks SwApp, LinkNode node, ExportHelper exporter)
         {
             Application.ThreadException += ExceptionHandler;
@@ -61,6 +66,7 @@ namespace SW2URDF.UI
             ActiveSWModel = swApp?.ActiveDoc;
             Exporter = exporter;
             AutoUpdatingForm = false;
+            InitializeExportSettingsPanel();
             fontRegular = new Font(treeViewJointTree.Font, FontStyle.Regular);
             fontBold = new Font(treeViewJointTree.Font, FontStyle.Bold);
             if (BaseNode != null)
@@ -260,11 +266,34 @@ namespace SW2URDF.UI
             ChangeAllNodeFont(BaseNode, fontRegular);
             FillJointTree();
             panelLinkProperties.Visible = false;
+            if (panelExportSettings != null)
+            {
+                panelExportSettings.Visible = false;
+            }
         }
 
         private void ButtonLinksFinishClick(object sender, EventArgs e)
         {
-            FinishExport(true);
+            // Repurposed to act as "Next >" advancing from Link Properties to panelExportSettings
+            if (previouslySelectedNode?.Link != null)
+            {
+                SaveLinkDataFromPropertyBoxes(previouslySelectedNode.Link);
+            }
+
+            if (string.IsNullOrWhiteSpace(textBoxUrdfName?.Text))
+            {
+                if (textBoxUrdfName != null)
+                {
+                    textBoxUrdfName.Text = GetDefaultUrdfName();
+                }
+            }
+            UpdatePathPreview();
+
+            if (panelExportSettings != null)
+            {
+                panelExportSettings.Visible = true;
+                panelExportSettings.BringToFront();
+            }
         }
 
         private void ButtonLinksExportUrdfOnlyClick(object sender, EventArgs e)
@@ -275,6 +304,12 @@ namespace SW2URDF.UI
         private void FinishExport(bool exportSTL)
         {
             logger.Info("Completing URDF export");
+
+            if (Exporter != null)
+            {
+                Exporter.URDFName = !string.IsNullOrWhiteSpace(textBoxUrdfName?.Text) ? textBoxUrdfName.Text.Trim() : Exporter.PackageName;
+                Exporter.UseRelativeMeshPaths = checkBoxUseRelativePaths != null && checkBoxUseRelativePaths.Checked;
+            }
 
             // Saving currently loaded link before persisting configuration.
             // Use previouslySelectedNode (not SelectedNode) so we never overwrite a link
@@ -326,7 +361,7 @@ namespace SW2URDF.UI
             {
                 RestoreDirectory = true,
                 InitialDirectory = Exporter.SavePath,
-                FileName = Exporter.PackageName
+                FileName = !string.IsNullOrWhiteSpace(Exporter?.URDFName) ? Exporter.URDFName : Exporter?.PackageName
             })
             {
                 if (saveFileDialog1.ShowDialog() == DialogResult.OK)
@@ -360,6 +395,247 @@ namespace SW2URDF.UI
                 Close();
             }
         }
+
+        #region Export Settings Panel Helper Methods
+
+        private void InitializeExportSettingsPanel()
+        {
+            panelExportSettings = new Panel
+            {
+                Name = "panelExportSettings",
+                Location = panelLinkProperties.Location,
+                Size = panelLinkProperties.Size,
+                Dock = panelLinkProperties.Dock,
+                Anchor = panelLinkProperties.Anchor,
+                Visible = false
+            };
+
+            Label labelExportSettingsHeader = new Label
+            {
+                AutoSize = true,
+                Font = new Font("Microsoft Sans Serif", 10F, FontStyle.Bold, GraphicsUnit.Point, 0),
+                Location = new Point(12, 8),
+                Name = "labelExportSettingsHeader",
+                Size = new Size(180, 17),
+                Text = "URDF Export Settings"
+            };
+
+            Label labelExportSettingsSubheader = new Label
+            {
+                AutoSize = true,
+                Location = new Point(22, 31),
+                Name = "labelExportSettingsSubheader",
+                Size = new Size(300, 12),
+                Text = "Configure robot naming and mesh reference paths for the exported package"
+            };
+
+            GroupBox groupBoxOutputSettings = new GroupBox
+            {
+                Location = new Point(20, 60),
+                Name = "groupBoxOutputSettings",
+                Size = new Size(720, 240),
+                TabIndex = 0,
+                TabStop = false,
+                Text = "Output Settings"
+            };
+
+            Label labelUrdfName = new Label
+            {
+                AutoSize = true,
+                Location = new Point(20, 35),
+                Name = "labelUrdfName",
+                Text = "Final URDF / Robot Name:"
+            };
+
+            textBoxUrdfName = new TextBox
+            {
+                Location = new Point(180, 32),
+                Name = "textBoxUrdfName",
+                Size = new Size(300, 20),
+                TabIndex = 1,
+                Text = GetDefaultUrdfName()
+            };
+            textBoxUrdfName.TextChanged += (s, e) => UpdatePathPreview();
+
+            Label labelUrdfNameNote = new Label
+            {
+                AutoSize = true,
+                ForeColor = System.Drawing.Color.DimGray,
+                Location = new Point(180, 56),
+                Name = "labelUrdfNameNote",
+                Text = "Sets the <robot name=\"...\"> attribute in URDF and the output file (<name>.urdf)."
+            };
+
+            checkBoxUseRelativePaths = new CheckBox
+            {
+                AutoSize = true,
+                Checked = false,
+                Location = new Point(20, 95),
+                Name = "checkBoxUseRelativePaths",
+                Size = new Size(290, 17),
+                TabIndex = 2,
+                Text = "Use relative mesh/texture paths (../meshes/...)",
+                UseVisualStyleBackColor = true
+            };
+            checkBoxUseRelativePaths.CheckedChanged += (s, e) => UpdatePathPreview();
+
+            Label labelRelativeNote = new Label
+            {
+                AutoSize = true,
+                ForeColor = System.Drawing.Color.DimGray,
+                Location = new Point(38, 118),
+                Name = "labelRelativeNote",
+                Text = "When checked, URDF mesh filenames use relative paths (e.g. ../meshes/link.STL) instead of package URIs."
+            };
+
+            labelPathPreview = new Label
+            {
+                AutoSize = true,
+                Location = new Point(20, 165),
+                Name = "labelPathPreview",
+                Text = "Mesh URI preview: package://robot/meshes/base_link.STL"
+            };
+
+            groupBoxOutputSettings.Controls.Add(labelUrdfName);
+            groupBoxOutputSettings.Controls.Add(textBoxUrdfName);
+            groupBoxOutputSettings.Controls.Add(labelUrdfNameNote);
+            groupBoxOutputSettings.Controls.Add(checkBoxUseRelativePaths);
+            groupBoxOutputSettings.Controls.Add(labelRelativeNote);
+            groupBoxOutputSettings.Controls.Add(labelPathPreview);
+
+            Button buttonExportCancel = new Button
+            {
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
+                Location = new Point(12, 603),
+                Name = "buttonExportCancel",
+                Size = new Size(75, 21),
+                TabIndex = 89,
+                Text = "Cancel",
+                UseVisualStyleBackColor = true
+            };
+            buttonExportCancel.Click += ButtonLinksCancelClick;
+
+            Button buttonExportPrevious = new Button
+            {
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
+                Location = new Point(509, 603),
+                Name = "buttonExportPrevious",
+                Size = new Size(75, 21),
+                TabIndex = 90,
+                Text = "< Previous",
+                UseVisualStyleBackColor = true
+            };
+            buttonExportPrevious.Click += ButtonExportPreviousClick;
+
+            Button buttonExportUrdfOnly = new Button
+            {
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
+                Location = new Point(759, 603),
+                Margin = new Padding(2),
+                Name = "buttonExportUrdfOnly",
+                Size = new Size(150, 21),
+                TabIndex = 94,
+                Text = "Export URDF Only...",
+                UseVisualStyleBackColor = true
+            };
+            buttonExportUrdfOnly.Click += (s, e) => FinishExport(false);
+
+            Button buttonExportFinish = new Button
+            {
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
+                Location = new Point(914, 603),
+                Name = "buttonExportFinish",
+                Size = new Size(150, 21),
+                TabIndex = 91,
+                Text = "Export URDF and Meshes...",
+                UseVisualStyleBackColor = true
+            };
+            buttonExportFinish.Click += (s, e) => FinishExport(true);
+
+            panelExportSettings.Controls.Add(labelExportSettingsHeader);
+            panelExportSettings.Controls.Add(labelExportSettingsSubheader);
+            panelExportSettings.Controls.Add(groupBoxOutputSettings);
+            panelExportSettings.Controls.Add(buttonExportCancel);
+            panelExportSettings.Controls.Add(buttonExportPrevious);
+            panelExportSettings.Controls.Add(buttonExportUrdfOnly);
+            panelExportSettings.Controls.Add(buttonExportFinish);
+
+            Controls.Add(panelExportSettings);
+
+            // Repurpose buttonLinksFinish to act as "Next >" and hide buttonLinksExportUrdfOnly
+            buttonLinksFinish.Text = "Next >";
+            buttonLinksFinish.Size = new Size(75, 21);
+            buttonLinksFinish.Location = new Point(989, 603);
+            buttonLinksExportUrdfOnly.Visible = false;
+
+            UpdatePathPreview();
+        }
+
+        private string GetDefaultUrdfName()
+        {
+            string name = null;
+            if (!string.IsNullOrWhiteSpace(Exporter?.URDFName))
+            {
+                name = Exporter.URDFName;
+            }
+            else if (!string.IsNullOrWhiteSpace(Exporter?.URDFRobot?.Name))
+            {
+                name = Exporter.URDFRobot.Name;
+            }
+            else if (!string.IsNullOrWhiteSpace(Exporter?.PackageName))
+            {
+                name = Exporter.PackageName;
+            }
+
+            if (!string.IsNullOrEmpty(name))
+            {
+                if (name.EndsWith(".SLDASM", StringComparison.OrdinalIgnoreCase))
+                {
+                    name = name.Substring(0, name.Length - ".SLDASM".Length);
+                }
+                else if (name.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase))
+                {
+                    name = name.Substring(0, name.Length - ".sldasm".Length);
+                }
+            }
+
+            return name?.Trim() ?? "";
+        }
+
+        private void UpdatePathPreview()
+        {
+            if (labelPathPreview == null)
+            {
+                return;
+            }
+
+            if (checkBoxUseRelativePaths != null && checkBoxUseRelativePaths.Checked)
+            {
+                labelPathPreview.Text = "Mesh URI preview: ../meshes/base_link.STL";
+            }
+            else
+            {
+                string name = !string.IsNullOrWhiteSpace(textBoxUrdfName?.Text)
+                    ? textBoxUrdfName.Text.Trim()
+                    : GetDefaultUrdfName();
+
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    name = "robot";
+                }
+                labelPathPreview.Text = $"Mesh URI preview: package://{name}/meshes/base_link.STL";
+            }
+        }
+
+        private void ButtonExportPreviousClick(object sender, EventArgs e)
+        {
+            if (panelExportSettings != null)
+            {
+                panelExportSettings.Visible = false;
+            }
+        }
+
+        #endregion Export Settings Panel Helper Methods
 
         private string CheckLinksForErrors(Link baseLink)
         {

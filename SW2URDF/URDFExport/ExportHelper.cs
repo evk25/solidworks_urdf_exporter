@@ -81,6 +81,12 @@ namespace SW2URDF.URDFExport
         public string PackageName
         { get; set; }
 
+        public string URDFName
+        { get; set; }
+
+        public bool UseRelativeMeshPaths
+        { get; set; }
+
         public string SavePath
         { get; set; }
 
@@ -169,9 +175,10 @@ namespace SW2URDF.URDFExport
             {
                 //Creating package directories
                 logger.Info("Creating package directories with name " + PackageName + " and save path " + SavePath);
-                URDFPackage package = new URDFPackage(PackageName, SavePath);
+                URDFPackage package = new URDFPackage(PackageName, SavePath, UseRelativeMeshPaths);
                 package.CreateDirectories();
-                URDFRobot.Name = PackageName;
+                string urdfName = !string.IsNullOrWhiteSpace(URDFName) ? URDFName.Trim() : PackageName;
+                URDFRobot.Name = urdfName;
                 string windowsURDFFileName = package.WindowsRobotsDirectory + URDFRobot.Name + ".urdf";
                 string windowsCSVFileName = package.WindowsRobotsDirectory + URDFRobot.Name + ".csv";
                 string windowsPackageXMLFileName = package.WindowsPackageDirectory + "package.xml";
