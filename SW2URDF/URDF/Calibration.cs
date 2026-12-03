@@ -12,7 +12,7 @@ namespace SW2URDF.URDF
 
         public double Rising
         {
-            get => (double)RisingAttribute.Value;
+            get => RisingAttribute.Value is double val ? val : 0.0;
             set => RisingAttribute.Value = value;
         }
 
@@ -21,7 +21,7 @@ namespace SW2URDF.URDF
 
         public double Falling
         {
-            get => (double)FallingAttribute.Value;
+            get => FallingAttribute.Value is double val ? val : 0.0;
             set => FallingAttribute.Value = value;
         }
 

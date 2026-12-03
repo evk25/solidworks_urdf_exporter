@@ -22,12 +22,12 @@ namespace SW2URDF.URDF
 
         public double[] GetXYZ()
         {
-            return (double[])XYZ.Clone();
+            return XYZ != null ? (double[])XYZ.Clone() : null;
         }
 
         public void SetXYZ(double[] xyz)
         {
-            XYZ = xyz;
+            XYZ = xyz != null ? (double[])xyz.Clone() : null;
         }
 
         public double X
@@ -56,12 +56,12 @@ namespace SW2URDF.URDF
 
         public double[] GetRPY()
         {
-            return (double[])RPY.Clone();
+            return RPY != null ? (double[])RPY.Clone() : null;
         }
 
         public void SetRPY(double[] rpy)
         {
-            RPY = rpy;
+            RPY = rpy != null ? (double[])rpy.Clone() : null;
         }
 
         public double Roll
@@ -173,6 +173,17 @@ namespace SW2URDF.URDF
 
             XYZAttribute.Value = xyz;
             RPYAttribute.Value = rpy;
+        }
+
+        public override void SetElement(URDFElement externalElement)
+        {
+            if (externalElement == null)
+            {
+                return;
+            }
+            base.SetElement(externalElement);
+            Origin origin = (Origin)externalElement;
+            isCustomized = origin.isCustomized;
         }
     }
 }

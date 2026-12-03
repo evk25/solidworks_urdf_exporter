@@ -21,25 +21,25 @@ namespace SW2URDF.URDF
 
         public double SoftLower
         {
-            get => (double)SoftLowerAttribute.Value;
+            get => SoftLowerAttribute.Value is double val ? val : 0.0;
             set => SoftLowerAttribute.Value = value;
         }
 
         public double SoftUpper
         {
-            get => (double)SoftUpperAttribute.Value;
+            get => SoftUpperAttribute.Value is double val ? val : 0.0;
             set => SoftUpperAttribute.Value = value;
         }
 
         public double KPosition
         {
-            get => (double)KPositionAttribute.Value;
+            get => KPositionAttribute.Value is double val ? val : 0.0;
             set => KPositionAttribute.Value = value;
         }
 
         public double KVelocity
         {
-            get => (double)KVelocityAttribute.Value;
+            get => KVelocityAttribute.Value is double val ? val : 0.0;
             set => KVelocityAttribute.Value = value;
         }
 

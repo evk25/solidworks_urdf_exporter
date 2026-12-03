@@ -185,6 +185,10 @@ namespace SW2URDF.URDF
 
         public virtual void SetElement(URDFElement externalElement)
         {
+            if (externalElement == null)
+            {
+                return;
+            }
             if (externalElement.GetType() != GetType())
             {
                 throw new Exception("URDFElements need to be the same type to set the internal values");

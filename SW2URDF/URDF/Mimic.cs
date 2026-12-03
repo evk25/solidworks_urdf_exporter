@@ -12,13 +12,7 @@ namespace SW2URDF.URDF
         public string JointName
         {
             get => (string)JointNameAttribute.Value;
-            set
-            {
-                if (value.GetType() == typeof(string))
-                {
-                    JointNameAttribute.Value = value;
-                }
-            }
+            set => JointNameAttribute.Value = string.IsNullOrWhiteSpace(value) ? null : value;
         }
 
         [DataMember]
@@ -26,14 +20,8 @@ namespace SW2URDF.URDF
 
         public double Multiplier
         {
-            get => (double)MultiplierAttribute.Value;
-            set
-            {
-                if (value.GetType() == typeof(double))
-                {
-                    MultiplierAttribute.Value = value;
-                }
-            }
+            get => MultiplierAttribute.Value is double val ? val : 0.0;
+            set => MultiplierAttribute.Value = value;
         }
 
         [DataMember]
@@ -41,14 +29,8 @@ namespace SW2URDF.URDF
 
         public double Offset
         {
-            get => (double)OffsetAttribute.Value;
-            set
-            {
-                if (value.GetType() == typeof(double))
-                {
-                    OffsetAttribute.Value = value;
-                }
-            }
+            get => OffsetAttribute.Value is double val ? val : 0.0;
+            set => OffsetAttribute.Value = value;
         }
 
         public Mimic() : base("mimic", false)

@@ -21,25 +21,25 @@ namespace SW2URDF.URDF
 
         public double Lower
         {
-            get => (double)LowerAttribute.Value;
+            get => LowerAttribute.Value is double val ? val : 0.0;
             set => LowerAttribute.Value = value;
         }
 
         public double Upper
         {
-            get => (double)UpperAttribute.Value;
+            get => UpperAttribute.Value is double val ? val : 0.0;
             set => UpperAttribute.Value = value;
         }
 
         public double Effort
         {
-            get => (double)EffortAttribute.Value;
+            get => EffortAttribute.Value is double val ? val : 0.0;
             set => EffortAttribute.Value = value;
         }
 
         public double Velocity
         {
-            get => (double)VelocityAttribute.Value;
+            get => VelocityAttribute.Value is double val ? val : 0.0;
             set => VelocityAttribute.Value = value;
         }
 
@@ -75,6 +75,7 @@ namespace SW2URDF.URDF
                 !IsRequired())
             {
                 // If all text boxes are empty and this element isn't required, then leave blank
+                Unset();
                 return;
             }
             LowerAttribute.SetDoubleValueFromString(boxLower.Text);

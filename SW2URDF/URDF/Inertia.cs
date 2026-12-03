@@ -80,11 +80,29 @@ namespace SW2URDF.URDF
 
         public void SetMomentMatrix(double[] array)
         {
+            if (array == null || array.Length < 9)
+            {
+                return;
+            }
             Ixx = array[0];
             Ixy = -array[1];
             Ixz = -array[2];
             Iyy = array[4];
             Iyz = -array[5];
+            Izz = array[8];
+        }
+
+        public void SetInertiaTensor(double[] array)
+        {
+            if (array == null || array.Length < 9)
+            {
+                return;
+            }
+            Ixx = array[0];
+            Ixy = array[1];
+            Ixz = array[2];
+            Iyy = array[4];
+            Iyz = array[5];
             Izz = array[8];
         }
 

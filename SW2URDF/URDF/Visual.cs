@@ -25,5 +25,14 @@ namespace SW2URDF.URDF
             ChildElements.Add(Geometry);
             ChildElements.Add(Material);
         }
+
+        public override bool ElementContainsData()
+        {
+            if (Geometry == null || Geometry.Mesh == null || string.IsNullOrWhiteSpace(Geometry.Mesh.Filename))
+            {
+                return false;
+            }
+            return base.ElementContainsData();
+        }
     }
 }

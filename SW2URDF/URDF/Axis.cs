@@ -19,12 +19,12 @@ namespace SW2URDF.URDF
 
         public double[] GetXYZ()
         {
-            return (double[])XYZ.Clone();
+            return XYZ != null ? (double[])XYZ.Clone() : null;
         }
 
         public void SetXYZ(double[] xyz)
         {
-            XYZ = (double[])xyz.Clone();
+            XYZ = xyz != null ? (double[])xyz.Clone() : null;
         }
 
         public double X

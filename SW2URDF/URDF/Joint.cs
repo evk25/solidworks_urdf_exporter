@@ -134,6 +134,10 @@ namespace SW2URDF.URDF
 
         public override void SetElement(URDFElement externalElement)
         {
+            if (externalElement == null)
+            {
+                return;
+            }
             base.SetElement(externalElement);
 
             // The base method already performs the type check, so we don't have to for this cast
@@ -159,6 +163,10 @@ namespace SW2URDF.URDF
 
         public void SetJointKinematics(Joint joint)
         {
+            if (joint == null)
+            {
+                return;
+            }
             CoordinateSystemName = joint.CoordinateSystemName;
             AxisName = joint.AxisName;
             Type = joint.Type;
@@ -168,10 +176,18 @@ namespace SW2URDF.URDF
 
         public void SetJointNonKinematics(Joint joint)
         {
+            if (joint == null)
+            {
+                return;
+            }
             Limit.SetElement(joint.Limit);
             Calibration.SetElement(joint.Calibration);
             Dynamics.SetElement(joint.Dynamics);
             Safety.SetElement(joint.Safety);
+            if (joint.Mimic != null && Mimic != null)
+            {
+                Mimic.SetElement(joint.Mimic);
+            }
         }
     }
 }

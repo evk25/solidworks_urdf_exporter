@@ -25,5 +25,16 @@ namespace SW2URDF.URDF
 
             Attributes.Add(FilenameAttribute);
         }
+
+        public override void SetElement(URDFElement externalElement)
+        {
+            if (externalElement == null)
+            {
+                return;
+            }
+            base.SetElement(externalElement);
+            Texture texture = (Texture)externalElement;
+            wFilename = texture.wFilename;
+        }
     }
 }

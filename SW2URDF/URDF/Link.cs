@@ -83,11 +83,17 @@ namespace SW2URDF.URDF
         {
             Link cloned = new Link();
             cloned.SetElement(this);
-            foreach (Link child in Children)
+            if (Children != null)
             {
-                Link clonedChild = child.Clone();
-                clonedChild.Parent = this;
-                cloned.Children.Add(clonedChild);
+                foreach (Link child in Children)
+                {
+                    if (child != null)
+                    {
+                        Link clonedChild = child.Clone();
+                        clonedChild.Parent = cloned;
+                        cloned.Children.Add(clonedChild);
+                    }
+                }
             }
             return cloned;
         }
@@ -133,21 +139,33 @@ namespace SW2URDF.URDF
             }
 
             writer.WriteEndElement();
-            if (Joint.ElementContainsData())
+            if (Joint != null && Joint.ElementContainsData())
             {
                 Joint.WriteURDF(writer);
             }
 
-            foreach (Link child in Children)
+            if (Children != null)
             {
-                child.WriteURDF(writer);
+                foreach (Link child in Children)
+                {
+                    if (child != null)
+                    {
+                        child.WriteURDF(writer);
+                    }
+                }
             }
         }
 
         public override void AppendToCSVDictionary(List<string> context, OrderedDictionary dictionary)
         {
-            IEnumerable<string> componentNames = SWComponents.Select(component => component.Name2);
-            string componentNamesStr = string.Join(";", componentNames);
+            string componentNamesStr = "";
+            if (SWComponents != null)
+            {
+                IEnumerable<string> componentNames = SWComponents
+                    .Where(component => component != null)
+                    .Select(component => component.Name2);
+                componentNamesStr = string.Join(";", componentNames);
+            }
             string componentsContext = "Link.SWComponents";
             dictionary.Add(componentsContext, componentNamesStr);
 
@@ -156,12 +174,20 @@ namespace SW2URDF.URDF
 
         public override void SetElement(URDFElement externalElement)
         {
+            if (externalElement == null)
+            {
+                return;
+            }
             base.SetElement(externalElement);
             SetSWComponents((Link)externalElement);
         }
 
         public void SetSWComponents(Link externalLink)
         {
+            if (externalLink == null)
+            {
+                return;
+            }
             if (externalLink.SWComponents != null)
             {
                 SWComponents = new List<Component2>(externalLink.SWComponents);
@@ -182,6 +208,8 @@ namespace SW2URDF.URDF
             SWMainComponent = externalLink.SWMainComponent;
             SWMainComponentPID = externalLink.SWMainComponentPID;
 
+            STLQualityFine = externalLink.STLQualityFine;
+            isIncomplete = externalLink.isIncomplete;
             isFixedFrame = externalLink.isFixedFrame;
         }
 
@@ -189,13 +217,19 @@ namespace SW2URDF.URDF
         {
             List<string> names = new List<string>();
 
-            if (Joint != null && (includeFixed || Joint.Type != "fixed"))
+            if (Joint != null && Joint.ElementContainsData() && (includeFixed || Joint.Type != "fixed"))
             {
                 names.Add(Joint.Name);
             }
-            foreach (Link child in Children)
+            if (Children != null)
             {
-                names.AddRange(child.GetJointNames(includeFixed));
+                foreach (Link child in Children)
+                {
+                    if (child != null)
+                    {
+                        names.AddRange(child.GetJointNames(includeFixed));
+                    }
+                }
             }
 
             return names.ToArray();

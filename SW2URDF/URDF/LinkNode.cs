@@ -32,6 +32,13 @@ namespace SW2URDF.URDF
 
         public LinkNode(Link link)
         {
+            if (link == null)
+            {
+                Link = new Link();
+                IsBaseNode = true;
+                IsIncomplete = true;
+                return;
+            }
             logger.Info("Building node " + link.Name);
 
             IsBaseNode = link.Parent == null;
@@ -41,9 +48,12 @@ namespace SW2URDF.URDF
             Name = Link.Name;
             Text = Link.Name;
 
-            foreach (Link child in link.Children)
+            if (link.Children != null)
             {
-                Nodes.Add(new LinkNode(child));
+                foreach (Link child in link.Children)
+                {
+                    Nodes.Add(new LinkNode(child));
+                }
             }
         }
 
@@ -61,7 +71,11 @@ namespace SW2URDF.URDF
         public override object Clone()
         {
             LinkNode cloned = (LinkNode)base.Clone();
-            cloned.Link = Link.Clone();
+            cloned.Link = Link != null ? Link.Clone() : null;
+            cloned.IsBaseNode = IsBaseNode;
+            cloned.IsIncomplete = IsIncomplete;
+            cloned.NeedsSaving = NeedsSaving;
+            cloned.WhyIncomplete = WhyIncomplete;
             return cloned;
         }
 
@@ -70,7 +84,9 @@ namespace SW2URDF.URDF
             Link.Children.Clear();
             foreach (LinkNode child in Nodes)
             {
-                Link.Children.Add(child.RebuildLink());
+                Link childLink = child.RebuildLink();
+                child.Link.Parent = Link;
+                Link.Children.Add(childLink);
             }
             return Link;
         }

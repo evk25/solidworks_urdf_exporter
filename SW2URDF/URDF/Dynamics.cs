@@ -12,7 +12,7 @@ namespace SW2URDF.URDF
 
         public double Damping
         {
-            get => (double)DampingAttribute.Value;
+            get => DampingAttribute.Value is double val ? val : 0.0;
             set => DampingAttribute.Value = value;
         }
 
@@ -21,7 +21,7 @@ namespace SW2URDF.URDF
 
         public double Friction
         {
-            get => (double)FrictionAttribute.Value;
+            get => FrictionAttribute.Value is double val ? val : 0.0;
             set => FrictionAttribute.Value = value;
         }
 
