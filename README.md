@@ -68,7 +68,7 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 | **2. Core Math, Utilities & Legacy Loading** | `b783d4a`, `71fb294` | Independent fixes to `MathOPS`, `Logger`, `Version`, and `SerialNode`. |
 | **3. URDF Model, XML/ROS Writers, CSV & Package Generation** | `64e6739`, `2ed4e5d`, `8b32adf`, `0e330cc`, `357af42`, `9c65884` | `64e6739` introduces `Inertia.SetInertiaTensor` (used by `50d4896`). |
 | **4. Export Pipeline, Sub-Assembly STLs, Inertials & Joint Axes** | `690c2db`, `50d4896`, `07c09ee`, `6a9a1ac`, `49ce6d7`, `e6183c6` | `50d4896` depends on `64e6739` (`SetInertiaTensor`) and `690c2db` (`ExpandComponentsWithDescendants`); `07c09ee`, `6a9a1ac`, `49ce6d7`, and `e6183c6` refine inertials and joint axes. |
-| **5. SolidWorks Add-in, PropertyManager, WinForms & WPF Merge UI** | `fbcc844`, `0353472`, `7a6690e`, `a9abefb`, `760b0fb`, `2cca6bd`, `e58b7e0`, `942caf3`, `25c3552`, `6be32d7` | UI, PropertyManager lifecycle/layout/font, TreeNode font disposal safety, Link page save-before-populate fix, URDF Export Settings wizard page (DPI-safe buttons, relative paths & URDF name), lightweight component resolution, and SW26 `DestroyNotify2` event updates. |
+| **5. SolidWorks Add-in, PropertyManager, WinForms & WPF Merge UI** | `fbcc844`, `0353472`, `7a6690e`, `a9abefb`, `760b0fb`, `2cca6bd`, `e58b7e0`, `942caf3`, `25c3552`, `6be32d7`, `5c744ca` | UI, PropertyManager lifecycle/layout/font, TreeNode font disposal safety, Link page save-before-populate fix, URDF Export Settings wizard page (DPI-safe layout/buttons, relative paths & URDF name), lightweight component resolution, and SW26 `DestroyNotify2` event updates. |
 | **6. Dedicated Collision Mesh Selection (`*_collision.STL`)** | `cf67d05`, `1fa8f2c`, `20179fd` | Optional per-link Collision Components selector in PropertyManager, `"Use selection geometry for collider"` toggle, Envelope collider export support, and `<collision>` omission when empty (builds on `50d4896` and `7a6690e`). |
 
 ---
@@ -229,4 +229,8 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 #### 30. `6be32d7` — `fix(ui): preserve DPI-scaled button bounds for Next and Export Settings buttons`
 - **Files:** `SW2URDF/UI/AssemblyExportForm.cs`
 - Preserves `buttonLinksFinish`'s Designer DPI-scaled `Location`/`Size` when relabeling it to `"Next >"` and copies DPI-scaled `Location`/`Size`/`Anchor` from the Link page buttons onto the Export Settings page buttons so `"Next >"` and export buttons are never pushed off-screen under Windows DPI scaling.
+
+#### 31. `5c744ca` — `fix(ui): stack Export Settings controls vertically in FlowLayoutPanel to prevent DPI overlap`
+- **Files:** `SW2URDF/UI/AssemblyExportForm.cs`
+- Replaces hardcoded coordinates inside `groupBoxOutputSettings` with a vertical `FlowLayoutPanel` (`TopDown`, `AutoSize`), placing `textBoxUrdfName` directly underneath its label so labels and inputs never overlap at any Windows DPI scale.
 
