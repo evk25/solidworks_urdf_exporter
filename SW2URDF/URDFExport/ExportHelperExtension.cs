@@ -46,12 +46,16 @@ namespace SW2URDF.URDFExport
             URDFRobot = new Robot();
             URDFRobot.Name = ActiveSWModel.GetTitle();
 
-            Configuration swConfig = ActiveSWModel.ConfigurationManager.ActiveConfiguration;
-            foreach (string state in swConfig.GetDisplayStates())
+            Configuration swConfig = ActiveSWModel.ConfigurationManager?.ActiveConfiguration;
+            string[] displayStates = swConfig?.GetDisplayStates() as string[];
+            if (displayStates != null)
             {
-                if (state.Equals("URDF Export"))
+                foreach (string state in displayStates)
                 {
-                    swConfig.ApplyDisplayState("URDF Export");
+                    if (state != null && state.Equals("URDF Export"))
+                    {
+                        swConfig.ApplyDisplayState("URDF Export");
+                    }
                 }
             }
 
@@ -82,15 +86,24 @@ namespace SW2URDF.URDFExport
 
             //Get link properties from SolidWorks part
             IMassProperty swMass = swModel.Extension.CreateMassProperty();
-            Link.Inertial.Mass.Value = swMass.Mass;
+            if (swMass != null)
+            {
+                Link.Inertial.Mass.Value = swMass.Mass;
 
-            // returned as double with values [Lxx, Lxy, Lxz, Lyx, Lyy, Lyz, Lzx, Lzy, Lzz]
-            double[] moment = swMass.GetMomentOfInertia(
-                (int)swMassPropertyMoment_e.swMassPropertyMomentAboutCenterOfMass);
-            Link.Inertial.Inertia.SetMomentMatrix(moment);
+                // returned as double with values [Lxx, Lxy, Lxz, Lyx, Lyy, Lyz, Lzx, Lzy, Lzz]
+                double[] moment = swMass.GetMomentOfInertia(
+                    (int)swMassPropertyMoment_e.swMassPropertyMomentAboutCenterOfMass) as double[];
+                if (moment != null && moment.Length >= 9)
+                {
+                    Link.Inertial.Inertia.SetMomentMatrix(moment);
+                }
 
-            double[] centerOfMass = swMass.CenterOfMass;
-            Link.Inertial.Origin.SetXYZ(centerOfMass);
+                double[] centerOfMass = swMass.CenterOfMass as double[];
+                if (centerOfMass != null && centerOfMass.Length >= 3)
+                {
+                    Link.Inertial.Origin.SetXYZ(centerOfMass);
+                }
+            }
             Link.Inertial.Origin.SetRPY(new double[3] { 0, 0, 0 });
 
             // Will this ever not be zeros?
@@ -100,11 +113,21 @@ namespace SW2URDF.URDFExport
             Link.Collision.Origin.SetRPY(new double[3] { 0, 0, 0 });
 
             // [ R, G, B, Ambient, Diffuse, Specular, Shininess, Transparency, Emission ]
-            double[] values = swModel.MaterialPropertyValues;
-            Link.Visual.Material.Color.Red = values[0];
-            Link.Visual.Material.Color.Green = values[1];
-            Link.Visual.Material.Color.Blue = values[2];
-            Link.Visual.Material.Color.Alpha = 1.0 - values[7];
+            double[] values = swModel.MaterialPropertyValues as double[];
+            if (values != null && values.Length >= 8 && values[0] >= 0 && values[1] >= 0 && values[2] >= 0)
+            {
+                Link.Visual.Material.Color.Red = values[0];
+                Link.Visual.Material.Color.Green = values[1];
+                Link.Visual.Material.Color.Blue = values[2];
+                Link.Visual.Material.Color.Alpha = (values[7] >= 0 && values[7] <= 1.0) ? (1.0 - values[7]) : 1.0;
+            }
+            else
+            {
+                Link.Visual.Material.Color.Red = 0.79216;
+                Link.Visual.Material.Color.Green = 0.81961;
+                Link.Visual.Material.Color.Blue = 0.93333;
+                Link.Visual.Material.Color.Alpha = 1.0;
+            }
             Link.Visual.Material.Name = "material_" + Link.Name;
 
             return Link;
@@ -137,7 +160,7 @@ namespace SW2URDF.URDFExport
             Matrix<double> GlobalRotMat =
                 GlobalTransform.SubMatrix(0, 3, 0, 3);
             Matrix<double> linkLocalMomentInertia =
-                GlobalRotMat * linkGlobalMomentInertia * GlobalRotMat.Transpose();
+                GlobalRotMat.Transpose() * linkGlobalMomentInertia * GlobalRotMat;
 
             Link.Inertial.Origin.SetXYZ(MathOps.GetXYZ(localLinkCoMTransform));
             Link.Inertial.Origin.SetRPY(new double[] { 0, 0, 0 });
@@ -145,7 +168,7 @@ namespace SW2URDF.URDFExport
             // Wait are you saying that even though the matrix was trasposed from column major
             // order, you are writing it in row-major order here. Yes, yes I am.
             double[] moment = linkLocalMomentInertia.ToRowMajorArray();
-            Link.Inertial.Inertia.SetMomentMatrix(moment);
+            Link.Inertial.Inertia.SetInertiaTensor(moment);
 
             Link.Collision.Origin.SetXYZ(MathOps.GetXYZ(localCollisionTransform));
             Link.Collision.Origin.SetRPY(MathOps.GetRPY(localCollisionTransform));
@@ -160,49 +183,57 @@ namespace SW2URDF.URDFExport
             ExportErrorWhy = "";
             URDFRobot = new Robot();
 
-            progressBar.Start(0, CommonSwOperations.GetCount(baseNode.Nodes) + 1, "Building links");
-            int count = 0;
+            // Refresh reference coordinate systems and axes after any lightweight components
+            // have been resolved so subcomponent reference geometry is recognized.
+            UpdateReferenceGeometries();
 
-            progressBar.UpdateProgress(count);
-            progressBar.UpdateTitle("Building link: " + baseNode.Name);
-            
-            Link baseLink = CreateLink(baseNode, 1);
-            if (baseLink == null || !string.IsNullOrWhiteSpace(ExportErrorWhy))
+            progressBar?.Start(0, CommonSwOperations.GetCount(baseNode.Nodes) + 1, "Building links");
+            try
             {
-                MessageBox.Show(ExportErrorWhy);
-                logger.Warn(ExportErrorWhy);
-                progressBar.End();
-                return false;
-            }
-            URDFRobot.SetBaseLink(baseLink);
-            baseNode.Link = baseLink;
+                int count = 0;
 
-            progressBar.End();
-            return true;
+                progressBar?.UpdateProgress(count);
+                progressBar?.UpdateTitle("Building link: " + baseNode.Name);
+
+                count = 1;
+                Link baseLink = CreateLink(baseNode, ref count);
+                if (baseLink == null || !string.IsNullOrWhiteSpace(ExportErrorWhy))
+                {
+                    MessageBox.Show(ExportErrorWhy);
+                    logger.Warn(ExportErrorWhy);
+                    return false;
+                }
+                URDFRobot.SetBaseLink(baseLink);
+                baseNode.Link = baseLink;
+                return true;
+            }
+            finally
+            {
+                progressBar?.End();
+            }
         }
 
         private Link CreateBaseLinkFromComponents(LinkNode node)
         {
-            // Build the link from the partdoc
-            Link link = CreateLinkFromComponents(null, node);
             if (node.Link.Joint.CoordinateSystemName == "Automatically Generate")
             {
                 CreateBaseRefOrigin(true);
                 node.Link.Joint.CoordinateSystemName = "Origin_global";
-                link.Joint.CoordinateSystemName = node.Link.Joint.CoordinateSystemName;
             }
-            else
-            {
-                link.Joint.CoordinateSystemName = node.Link.Joint.CoordinateSystemName;
-            }
+
+            // Build the link from the partdoc after Origin_global is created so inertial
+            // properties are computed in the Z-up coordinate system.
+            Link link = CreateLinkFromComponents(null, node);
+            link.Joint.CoordinateSystemName = node.Link.Joint.CoordinateSystemName;
             return link;
         }
 
         //Method which builds an entire link and iterates through.
-        private Link CreateLink(LinkNode node, int count)
+        private Link CreateLink(LinkNode node, ref int count)
         {
-            progressBar.UpdateTitle("Building link: " + node.Name);
-            progressBar.UpdateProgress(count);
+            progressBar?.UpdateTitle("Building link: " + node.Name);
+            progressBar?.UpdateProgress(count);
+            count++;
             Link link;
             if (node.IsBaseNode)
             {
@@ -224,7 +255,7 @@ namespace SW2URDF.URDFExport
             link.Children.Clear();
             foreach (LinkNode child in node.Nodes)
             {
-                Link childLink = CreateLink(child, count + 1);
+                Link childLink = CreateLink(child, ref count);
 
                 if (!string.IsNullOrWhiteSpace(ExportErrorWhy))
                 {
@@ -238,77 +269,97 @@ namespace SW2URDF.URDFExport
             return link;
         }
 
-        /// <summary>
-        /// Gets the Moment of Inertia of specific component bodies with respect to the coordinate system.
-        /// This reuses some code with other methods because creating the mass property has to happen every time
-        /// </summary>
-        /// <param name="bodies">Component Bodies with which to get the MOI</param>
-        /// <param name="coordinateSystemTransform">The coordinate system to take the MOI with respect to</param>
-        /// <returns>Moment of Inertia array</returns>
         private double[] GetComponentsMomentOfInertia(List<Body2> bodies, MathTransform coordinateSystemTransform)
         {
             MassProperty swMass = ActiveSWModel.Extension.CreateMassProperty();
-            swMass.SetCoordinateSystem(coordinateSystemTransform);
+            if (swMass == null)
+            {
+                return null;
+            }
+            if (coordinateSystemTransform != null)
+            {
+                swMass.SetCoordinateSystem(coordinateSystemTransform);
+            }
             bool bRet = swMass.AddBodies(bodies.ToArray());
             if (!bRet)
             {
-                throw new Exception("Failed to add bodies to swMass");
+                logger.Warn("Failed to add bodies to swMass for moment of inertia");
+                return null;
             }
 
-            return (double[])swMass.GetMomentOfInertia(
-            (int)swMomentsOfInertiaReferenceFrame_e.swMomentsOfInertiaReferenceFrame_CenterOfMass);
+            return swMass.GetMomentOfInertia(
+                (int)swMomentsOfInertiaReferenceFrame_e.swMomentsOfInertiaReferenceFrame_CenterOfMass) as double[];
         }
 
-        /// <summary>
-        /// Gets the components mass. This reuses some code with other methods because creating the
-        /// mass property has to happen every time
-        /// </summary>
-        /// <param name="bodies">Component Bodies with which to get the mass</param>
-        /// <returns>Mass value of component bodies</returns>
-        private double GetCompomentsMass(List<Body2> bodies)
+        private double GetComponentsMass(List<Body2> bodies)
         {
             MassProperty swMass = ActiveSWModel.Extension.CreateMassProperty();
+            if (swMass == null)
+            {
+                return 0.0;
+            }
             bool bRet = swMass.AddBodies(bodies.ToArray());
             if (!bRet)
             {
-                throw new Exception("Failed to add bodies to swMass");
+                logger.Warn("Failed to add bodies to swMass for mass");
+                return 0.0;
             }
             return swMass.Mass;
         }
 
-        /// <summary>
-        /// Gets the Center of Mass with respect to the coordinate system. This reuses some code
-        /// with other similar methods because creating the mass property has to happen every time.
-        /// </summary>
-        /// <param name="bodies">Component bodies with which to get the mass</param>
-        /// <param name="coordinateSystemTransform">Coordinate system take get the centor of mess with respect to</param>
-        /// <returns>3D double array of center of mass</returns>
-        private double[] GetCompomentsCenterOfMass(List<Body2> bodies, MathTransform coordinateSystemTransform)
+        private double[] GetComponentsCenterOfMass(List<Body2> bodies, MathTransform coordinateSystemTransform)
         {
             MassProperty swMass = ActiveSWModel.Extension.CreateMassProperty();
-            swMass.SetCoordinateSystem(coordinateSystemTransform);
+            if (swMass == null)
+            {
+                return null;
+            }
+            if (coordinateSystemTransform != null)
+            {
+                swMass.SetCoordinateSystem(coordinateSystemTransform);
+            }
             bool bRet = swMass.AddBodies(bodies.ToArray());
             if (!bRet)
             {
-                throw new Exception("Failed to add bodies to swMass");
+                logger.Warn("Failed to add bodies to swMass for center of mass");
+                return null;
             }
-            return swMass.CenterOfMass;
+            return swMass.CenterOfMass as double[];
         }
 
         private void ComputeInertialProperties(Link link)
         {
+            if (link == null || link.isFixedFrame)
+            {
+                return;
+            }
+
+            List<Body2> bodies = GetBodies(link.SWComponents);
+            if (bodies.Count == 0)
+            {
+                logger.Warn("Link " + link.Name + " has no solid bodies; skipping mass property calculation.");
+                return;
+            }
+
             // Get the SolidWorks MathTransform that corresponds to the child coordinate system
             MathTransform jointTransform = GetCoordinateSystemTransform(link.Joint.CoordinateSystemName);
-            List<Body2> bodies = GetBodies(link.SWComponents);
 
             double[] moment = GetComponentsMomentOfInertia(bodies, jointTransform);
-            link.Inertial.Inertia.SetMomentMatrix(moment);
+            if (moment != null && moment.Length >= 9)
+            {
+                link.Inertial.Inertia.SetMomentMatrix(moment);
+            }
 
-            link.Inertial.Mass.Value = GetCompomentsMass(bodies);
+            double mass = GetComponentsMass(bodies);
+            link.Inertial.Mass.Value = mass;
 
-            double[] centerOfMass = GetCompomentsCenterOfMass(bodies, jointTransform);
-            link.Inertial.Origin.SetXYZ(centerOfMass);
+            double[] centerOfMass = GetComponentsCenterOfMass(bodies, jointTransform);
+            if (centerOfMass != null && centerOfMass.Length >= 3)
+            {
+                link.Inertial.Origin.SetXYZ(centerOfMass);
+            }
             link.Inertial.Origin.SetRPY(new double[3] { 0, 0, 0 });
+            logger.Info("Computed inertial properties for " + link.Name + ": bodies=" + bodies.Count + ", mass=" + mass);
         }
 
         private static void ComputeVisualCollisionProperties(Link link)
@@ -318,19 +369,33 @@ namespace SW2URDF.URDFExport
             link.Collision.Origin.SetXYZ(new double[3] { 0, 0, 0 });
             link.Collision.Origin.SetRPY(new double[3] { 0, 0, 0 });
 
-            if (link.SWComponents.Count == 0)
+            if (link.SWComponents == null || link.SWComponents.Count == 0 || link.SWComponents[0] == null)
             {
                 return;
             }
 
-            ModelDoc2 mainCompdoc = link.SWComponents[0].GetModelDoc2();
-
             // [ R, G, B, Ambient, Diffuse, Specular, Shininess, Transparency, Emission ]
-            double[] values = mainCompdoc.MaterialPropertyValues;
-            link.Visual.Material.Color.Red = values[0];
-            link.Visual.Material.Color.Green = values[1];
-            link.Visual.Material.Color.Blue = values[2];
-            link.Visual.Material.Color.Alpha = 1.0 - values[7];
+            double[] values = link.SWComponents[0].MaterialPropertyValues as double[];
+            if (values == null || values.Length < 8 || values[0] < 0 || values[1] < 0 || values[2] < 0)
+            {
+                ModelDoc2 mainCompdoc = link.SWComponents[0].GetModelDoc2();
+                values = mainCompdoc?.MaterialPropertyValues as double[];
+            }
+
+            if (values != null && values.Length >= 8 && values[0] >= 0 && values[1] >= 0 && values[2] >= 0)
+            {
+                link.Visual.Material.Color.Red = values[0];
+                link.Visual.Material.Color.Green = values[1];
+                link.Visual.Material.Color.Blue = values[2];
+                link.Visual.Material.Color.Alpha = (values[7] >= 0 && values[7] <= 1.0) ? (1.0 - values[7]) : 1.0;
+            }
+            else
+            {
+                link.Visual.Material.Color.Red = 0.79216;
+                link.Visual.Material.Color.Green = 0.81961;
+                link.Visual.Material.Color.Blue = 0.93333;
+                link.Visual.Material.Color.Alpha = 1.0;
+            }
         }
 
         //Method which builds a single link
@@ -345,12 +410,13 @@ namespace SW2URDF.URDFExport
             if (parent != null && ComputeJointKinematics)
             {
                 logger.Info("Creating joint " + node.Link.Name);
-                bool error = CreateJoint(parent, node.Link);
-                if (error)
+                bool success = CreateJoint(parent, node.Link);
+                if (!success)
                 {
                     logger.Warn(
-                        string.Format("Creating joint from parent {0} to child {1} failed", 
+                        string.Format("Creating joint from parent {0} to child {1} failed",
                             parent.Name, node.Link.Name));
+                    return node.Link;
                 }
             }
 
@@ -370,25 +436,39 @@ namespace SW2URDF.URDFExport
         private List<Body2> GetBodies(List<Component2> components)
         {
             List<Body2> bodies = new List<Body2>();
+            if (components == null)
+            {
+                return bodies;
+            }
             foreach (Component2 comp in components)
             {
+                if (comp == null || comp.IsSuppressed() || comp.IsEnvelope())
+                {
+                    continue;
+                }
                 // Retrieving the Body2 bodies of the component. Also need to recur through the assembly tree
                 object[] componentBodies =
-                    (object[])comp.GetBodies3((int)swBodyType_e.swSolidBody, out _);
+                    comp.GetBodies3((int)swBodyType_e.swSolidBody, out _) as object[];
                 if (componentBodies != null)
                 {
-                    foreach (Body2 obj in componentBodies)
+                    foreach (object obj in componentBodies)
                     {
-                        bodies.Add(obj);
+                        if (obj is Body2 body)
+                        {
+                            bodies.Add(body);
+                        }
                     }
                 }
-                object[] children = comp.GetChildren();
+                object[] children = comp.GetChildren() as object[];
                 if (children != null)
                 {
                     List<Component2> childComponents = new List<Component2>();
-                    foreach (Component2 child in children)
+                    foreach (object childObj in children)
                     {
-                        childComponents.Add(child);
+                        if (childObj is Component2 child)
+                        {
+                            childComponents.Add(child);
+                        }
                     }
                     bodies.AddRange(GetBodies(childComponents));
                 }
@@ -418,22 +498,30 @@ namespace SW2URDF.URDFExport
                 child.Joint.Type = jointType;
             }
             else if (coordSysName == "Automatically Generate" ||
-                axisName == "Automatically Generate" || jointType == "Automatically Detect")
+                (axisName == "Automatically Generate" && jointType != "fixed") ||
+                jointType == "Automatically Detect")
             {
-                // We have to estimate the joint if the user specifies automatic for either the
-                // reference coordinate system, the reference axis or the joint type.
-                EstimateGlobalJointFromComponents(parent, child);
-                bool autoGenerateError = (
-                    child.Joint.Origin.X == 0.0 && child.Joint.Origin.Y == 0.0 && child.Joint.Origin.Z == 0.0 &&
-                    child.Joint.Origin.Roll == 0.0 && child.Joint.Origin.Pitch == 0.0 && child.Joint.Origin.Yaw == 0.0);
-
-                if (autoGenerateError)
+                if (child.SWMainComponent == null || child.SWMainComponent.Transform2 == null)
                 {
                     ExportErrorWhy = string.Format("Inferring the joint geometry failed for the joint {0} " +
-                        "from link {1} to {2} failed. Check that the mates have not fully defined the " +
-                        "components in link {1} and that there is exactly one degree of freedom.",
+                        "from link {1} to {2}. Check that the link has a valid SolidWorks component.",
                         child.Joint.Name, child.Name, parent.Name);
                     return false;
+                }
+
+                // We have to estimate the joint if the user specifies automatic for either the
+                // reference coordinate system, the reference axis or the joint type.
+                bool estimated = EstimateGlobalJointFromComponents(parent, child);
+                if (!estimated && child.Joint.Type != "fixed")
+                {
+                    logger.Warn(string.Format(
+                        "Inferring single-DOF joint geometry did not find a free axis for joint {0} " +
+                        "from link {1} to {2}; joint type is '{3}'.",
+                        child.Joint.Name, child.Name, parent.Name, child.Joint.Type));
+                }
+                if (jointType != "Automatically Detect" && !string.IsNullOrEmpty(jointType))
+                {
+                    child.Joint.Type = jointType;
                 }
             }
 
@@ -452,23 +540,37 @@ namespace SW2URDF.URDFExport
                 }
 
                 CreateRefOrigin(child.Joint);
+                if (!string.IsNullOrEmpty(child.Joint.CoordinateSystemName) &&
+                    !ReferenceCoordinateSystemNames.Contains(child.Joint.CoordinateSystemName))
+                {
+                    ReferenceCoordinateSystemNames.Add(child.Joint.CoordinateSystemName);
+                }
             }
 
             if (axisName == "Automatically Generate")
             {
-                child.Joint.AxisName = "Axis_" + child.Joint.Name;
-                ActiveSWModel.ClearSelection2(true);
-                int i = 2;
-                while (ActiveSWModel.Extension.SelectByID2(
-                    child.Joint.AxisName, "AXIS", 0, 0, 0, false, 0, null, 0))
-                {
-                    ActiveSWModel.ClearSelection2(true);
-                    child.Joint.AxisName = "Axis_" + child.Joint.Name + i.ToString();
-                    i++;
-                }
                 if (child.Joint.Type != "fixed")
                 {
+                    child.Joint.AxisName = "Axis_" + child.Joint.Name;
+                    ActiveSWModel.ClearSelection2(true);
+                    int i = 2;
+                    while (ActiveSWModel.Extension.SelectByID2(
+                        child.Joint.AxisName, "AXIS", 0, 0, 0, false, 0, null, 0))
+                    {
+                        ActiveSWModel.ClearSelection2(true);
+                        child.Joint.AxisName = "Axis_" + child.Joint.Name + i.ToString();
+                        i++;
+                    }
                     CreateRefAxis(child.Joint);
+                    if (!string.IsNullOrEmpty(child.Joint.AxisName) &&
+                        !ReferenceAxesNames.Contains(child.Joint.AxisName))
+                    {
+                        ReferenceAxesNames.Add(child.Joint.AxisName);
+                    }
+                }
+                else
+                {
+                    child.Joint.AxisName = "";
                 }
             }
 
@@ -537,7 +639,7 @@ namespace SW2URDF.URDFExport
             if (!SelectedXAxis)
             {
                ActiveSWModel.Extension.SelectByID2
-                 ("", "EXTSKETCHPOINT", xAxisX, xAxisY, xAxisZ, true, 2, null, 0);
+                 ("", "EXTSKETCHSEGMENT", xAxisX, xAxisY, xAxisZ, true, 2, null, 0);
             }
 
             // Third, select the yaxis
@@ -549,7 +651,7 @@ namespace SW2URDF.URDFExport
             if (!SelectedYAxis)
             {
                 ActiveSWModel.Extension.SelectByID2(
-                    "", "EXTSKETCHPOINT", yAxisX, yAxisY, yAxisZ, true, 4, null, 0);
+                    "", "EXTSKETCHSEGMENT", yAxisX, yAxisY, yAxisZ, true, 4, null, 0);
             }
 
             //From the selected items, insert a coordinate system.
@@ -558,6 +660,10 @@ namespace SW2URDF.URDFExport
             if (coordinates != null)
             {
                 coordinates.Name = CoordinateSystemName;
+            }
+            else
+            {
+                logger.Error("Failed to insert coordinate system " + CoordinateSystemName);
             }
         }
 
@@ -578,11 +684,16 @@ namespace SW2URDF.URDFExport
                 }
                 Joint.Origin.SetXYZ(new double[] { 0, 0, 0 });
                 Joint.CoordinateSystemName = "Origin_global";
-                if (referenceSketchName == null)
+                if (string.IsNullOrEmpty(referenceSketchName))
                 {
                     referenceSketchName = Setup3DSketch();
                 }
                 CreateRefOrigin(Joint);
+                if (ReferenceCoordinateSystemNames != null &&
+                    !ReferenceCoordinateSystemNames.Contains("Origin_global"))
+                {
+                    ReferenceCoordinateSystemNames.Add("Origin_global");
+                }
             }
         }
 
@@ -607,18 +718,29 @@ namespace SW2URDF.URDFExport
         private void LocalizeJoint(Joint Joint, string parentCoordsysName)
         {
             MathTransform parentTransform = GetCoordinateSystemTransform(parentCoordsysName);
-            
-            Matrix<double> ParentJointGlobalTransform =
-                MathOps.GetTransformation(parentTransform);
+            if (parentTransform == null)
+            {
+                logger.Warn("Could not get parent coordinate system transform: " + parentCoordsysName);
+                return;
+            }
+
             MathTransform coordsysTransform =
                 GetCoordinateSystemTransform(Joint.CoordinateSystemName);
-           
+            if (coordsysTransform == null)
+            {
+                logger.Warn("Could not get child coordinate system transform: " + Joint.CoordinateSystemName);
+                return;
+            }
+
+            Matrix<double> ParentJointGlobalTransform =
+                MathOps.GetTransformation(parentTransform);
+
             //Transform from global origin to child joint
             Matrix<double> ChildJointGlobalTransform =
                 MathOps.GetTransformation(coordsysTransform);
             Matrix<double> ChildJointOrigin =
                 ParentJointGlobalTransform.Inverse() * ChildJointGlobalTransform;
-            
+
             //Localize the axis to the Link's coordinate system.
             Joint.Axis.SetXYZ(LocalizeAxis(Joint.Axis.GetXYZ(), Joint.CoordinateSystemName));
 
@@ -632,32 +754,46 @@ namespace SW2URDF.URDFExport
         // Funny method I created that inserts a RefAxis and then finds the reference to it.
         private Feature InsertAxis(SketchSegment axis)
         {
+            if (axis == null)
+            {
+                return null;
+            }
             //First select the axis
             SelectData data = ActiveSWModel.SelectionManager.CreateSelectData();
             axis.Select4(false, data);
 
             //Get the features before the axis is created
-            object[] featuresBefore, featuresAfter;
-            featuresBefore = ActiveSWModel.FeatureManager.GetFeatures(true);
-            
+            object[] featuresBefore = ActiveSWModel.FeatureManager.GetFeatures(true) as object[];
+            HashSet<int> beforeIds = new HashSet<int>();
+            if (featuresBefore != null)
+            {
+                foreach (object obj in featuresBefore)
+                {
+                    if (obj is Feature f)
+                    {
+                        beforeIds.Add(f.GetID());
+                    }
+                }
+            }
+
             //Create the axis
             ActiveSWModel.InsertAxis2(true);
 
             //Get the features after the axis is created
-            featuresAfter = ActiveSWModel.FeatureManager.GetFeatures(true);
-            
-            // If it was created, try to find it
-            if (featuresBefore.Length < featuresAfter.Length)
+            object[] featuresAfter = ActiveSWModel.FeatureManager.GetFeatures(true) as object[];
+            if (featuresAfter == null)
             {
-                //It was probably added at the end (hence .Reverse())
-                foreach (Feature feat in featuresAfter.Reverse())
+                return null;
+            }
+
+            //It was probably added at the end (hence .Reverse())
+            foreach (object obj in featuresAfter.Reverse())
+            {
+                //If the feature in featuresAfter is not in featuresBefore, its gotta be the
+                // axis we inserted
+                if (obj is Feature feat && !beforeIds.Contains(feat.GetID()))
                 {
-                    //If the feature in featuresAfter is not in features before, its gotta be the
-                    // axis we inserted
-                    if (!featuresBefore.Contains(feat))
-                    {
-                        return feat;
-                    }
+                    return feat;
                 }
             }
             return null;
@@ -666,69 +802,102 @@ namespace SW2URDF.URDFExport
         // Inserts a sketch into the main assembly and name it
         private string Setup3DSketch()
         {
+            if (ActiveSWModel.SketchManager.ActiveSketch != null)
+            {
+                ActiveSWModel.SketchManager.Insert3DSketch(true);
+            }
+
             bool sketchExists =
                 ActiveSWModel.Extension.SelectByID2(
                     "URDF Reference", "SKETCH", 0, 0, 0, false, 0, null, 0);
+            if (sketchExists)
+            {
+                ActiveSWModel.ClearSelection2(true);
+                return "URDF Reference";
+            }
+
             ActiveSWModel.SketchManager.Insert3DSketch(true);
             ActiveSWModel.SketchManager.CreatePoint(0, 0, 0);
-            IFeature sketch = (IFeature)ActiveSWModel.SketchManager.ActiveSketch;
-            ActiveSWModel.SketchManager.Insert3DSketch(true);
-            if (!sketchExists)
+            IFeature sketch = ActiveSWModel.SketchManager.ActiveSketch as IFeature;
+            if (ActiveSWModel.SketchManager.ActiveSketch != null)
+            {
+                ActiveSWModel.SketchManager.Insert3DSketch(true);
+            }
+            if (sketch != null)
             {
                 sketch.Name = "URDF Reference";
             }
-            return sketch.Name;
+            return sketch?.Name ?? "URDF Reference";
         }
 
         // Adds lines and a point to create the entities for a reference coordinates
         private object[] AddSketchGeometry(Origin Origin)
         {
-            //Find if the sketch exists first
-            if (ActiveSWModel.SketchManager.ActiveSketch == null)
-            {
-                bool sketchExists =
-                    ActiveSWModel.Extension.SelectByID2(
-                        referenceSketchName, "SKETCH", 0, 0, 0, false, 0, null, 0);
-                if (!sketchExists)
-                {
-                    throw new Exception("Reference sketch " + referenceSketchName + " does not exist");
-                }
-                ActiveSWModel.SketchManager.Insert3DSketch(true);
-            }
-
             //Calculate the lines that need to be drawn
             Matrix<double> transform = MathOps.GetRotation(Origin.GetRPY());
             Matrix<double> Axes = 0.01 * DenseMatrix.CreateIdentity(4);
             Matrix<double> tA = transform * Axes;
 
-            // origin at X, Y, Z
-            SketchPoint OriginPoint = ActiveSWModel.SketchManager.CreatePoint(Origin.X,
-                                                                      Origin.Y,
-                                                                      Origin.Z);
-
-            // xAxis is a 1cm line from the origin in the direction of the xaxis of the coordinate system
-            SketchSegment XAxis = ActiveSWModel.SketchManager.CreateLine(Origin.X,
-                                                                         Origin.Y,
-                                                                         Origin.Z,
-                                                                         Origin.X + tA[0, 0],
-                                                                         Origin.Y + tA[1, 0],
-                                                                         Origin.Z + tA[2, 0]);
-            XAxis.ConstructionGeometry = true;
-
-            //yAxis is a 1cm line from the origin in the direction of the yaxis of the coordinate system
-            SketchSegment YAxis = ActiveSWModel.SketchManager.CreateLine(Origin.X,
-                                                                         Origin.Y,
-                                                                         Origin.Z,
-                                                                         Origin.X + tA[0, 1],
-                                                                         Origin.Y + tA[1, 1],
-                                                                         Origin.Z + tA[2, 1]);
-            YAxis.ConstructionGeometry = true;
-
-            //Close the sketch
-            if (ActiveSWModel.SketchManager.ActiveSketch != null)
+            SketchPoint OriginPoint = null;
+            SketchSegment XAxis = null;
+            SketchSegment YAxis = null;
+            try
             {
-                ActiveSWModel.SketchManager.Insert3DSketch(true);
+                //Find if the sketch exists first
+                if (ActiveSWModel.SketchManager.ActiveSketch == null)
+                {
+                    if (string.IsNullOrEmpty(referenceSketchName))
+                    {
+                        referenceSketchName = Setup3DSketch();
+                    }
+                    bool sketchExists =
+                        ActiveSWModel.Extension.SelectByID2(
+                            referenceSketchName, "SKETCH", 0, 0, 0, false, 0, null, 0);
+                    if (!sketchExists)
+                    {
+                        throw new Exception("Reference sketch " + referenceSketchName + " does not exist");
+                    }
+                    ActiveSWModel.SketchManager.Insert3DSketch(true);
+                }
+
+                // origin at X, Y, Z
+                OriginPoint = ActiveSWModel.SketchManager.CreatePoint(Origin.X,
+                                                                          Origin.Y,
+                                                                          Origin.Z);
+
+                // xAxis is a 1cm line from the origin in the direction of the xaxis of the coordinate system
+                XAxis = ActiveSWModel.SketchManager.CreateLine(Origin.X,
+                                                                             Origin.Y,
+                                                                             Origin.Z,
+                                                                             Origin.X + tA[0, 0],
+                                                                             Origin.Y + tA[1, 0],
+                                                                             Origin.Z + tA[2, 0]);
+                if (XAxis != null)
+                {
+                    XAxis.ConstructionGeometry = true;
+                }
+
+                //yAxis is a 1cm line from the origin in the direction of the yaxis of the coordinate system
+                YAxis = ActiveSWModel.SketchManager.CreateLine(Origin.X,
+                                                                             Origin.Y,
+                                                                             Origin.Z,
+                                                                             Origin.X + tA[0, 1],
+                                                                             Origin.Y + tA[1, 1],
+                                                                             Origin.Z + tA[2, 1]);
+                if (YAxis != null)
+                {
+                    YAxis.ConstructionGeometry = true;
+                }
             }
+            finally
+            {
+                //Close the sketch
+                if (ActiveSWModel.SketchManager.ActiveSketch != null)
+                {
+                    ActiveSWModel.SketchManager.Insert3DSketch(true);
+                }
+            }
+
             // Return an array of objects representing the sketch items that were just inserted,
             // as well as the actual locations of those objecs (aids selection).
             return new object[] { OriginPoint, XAxis, YAxis,
@@ -740,37 +909,50 @@ namespace SW2URDF.URDFExport
         //Inserts a sketch segment for use when creating a Reference Axis
         private SketchSegment AddSketchGeometry(Axis axis, Origin origin, string coordSysName)
         {
-            if (ActiveSWModel.SketchManager.ActiveSketch == null)
+            try
             {
-                ActiveSWModel.Extension.SelectByID2(
-                    referenceSketchName, "SKETCH", 0, 0, 0, false, 0, null, 0);
-                ActiveSWModel.SketchManager.Insert3DSketch(true);
+                if (ActiveSWModel.SketchManager.ActiveSketch == null)
+                {
+                    if (string.IsNullOrEmpty(referenceSketchName))
+                    {
+                        referenceSketchName = Setup3DSketch();
+                    }
+                    bool sketchExists = ActiveSWModel.Extension.SelectByID2(
+                        referenceSketchName, "SKETCH", 0, 0, 0, false, 0, null, 0);
+                    if (!sketchExists)
+                    {
+                        throw new Exception("Reference sketch " + referenceSketchName + " does not exist");
+                    }
+                    ActiveSWModel.SketchManager.Insert3DSketch(true);
+                }
+
+                bool flip = CheckReverseAxis(axis, coordSysName);
+                double sign = (flip) ? -1.0 : 1.0;
+
+                //Insert sketch segment 0.1m long centered on the origin.
+                SketchSegment rotAxis = ActiveSWModel.SketchManager.CreateLine(
+                    origin.X + sign * 0.05 * axis.X,
+                    origin.Y + sign * 0.05 * axis.Y,
+                    origin.Z + sign * 0.05 * axis.Z,
+                    origin.X - sign * 0.05 * axis.X,
+                    origin.Y - sign * 0.05 * axis.Y,
+                    origin.Z - sign * 0.05 * axis.Z);
+                if (rotAxis == null)
+                {
+                    return null;
+                }
+                rotAxis.ConstructionGeometry = true;
+                rotAxis.Width = 2;
+                return rotAxis;
             }
-
-            bool flip = CheckReverseAxis(axis, coordSysName);
-            double sign = (flip) ? -1.0 : 1.0;
-
-            //Insert sketch segment 0.1m long centered on the origin.
-            SketchSegment rotAxis = ActiveSWModel.SketchManager.CreateLine(
-                origin.X + sign * 0.05 * axis.X,
-                origin.Y + sign * 0.05 * axis.Y,
-                origin.Z + sign * 0.05 * axis.Z,
-                origin.X - sign * 0.05 * axis.X,
-                origin.Y - sign * 0.05 * axis.Y,
-                origin.Z - sign * 0.05 * axis.Z);
-            if (rotAxis == null)
+            finally
             {
-                return null;
+                //Close sketch
+                if (ActiveSWModel.SketchManager.ActiveSketch != null)
+                {
+                    ActiveSWModel.SketchManager.Insert3DSketch(true);
+                }
             }
-            rotAxis.ConstructionGeometry = true;
-            rotAxis.Width = 2;
-
-            //Close sketch
-            if (ActiveSWModel.SketchManager.ActiveSketch != null)
-            {
-                ActiveSWModel.SketchManager.Insert3DSketch(true);
-            }
-            return rotAxis;
         }
 
         // Checks if an axis to be created should be flipped, so as to favor positive directions of rotation
@@ -804,28 +986,50 @@ namespace SW2URDF.URDFExport
         // the axis of rotation/translation, and the type of joint
         public Boolean EstimateGlobalJointFromComponents(Link parent, Link child)
         {
-            //Create the ref objects
-            int degreesOfFreedom;
-
-            // Fix parent components so that only the actual degree of freedom can be detected.
-            List<Component2> fixedComponents = FixComponents(parent);
-
-            // Surpress Limit Mates to properly find degrees of freedom. They don't work with the API call
-            List<Mate2> limitMates = SuppressLimitMates(child.SWMainComponent);
-            Boolean success = false;
-            if (child.SWMainComponent != null)
+            if (child == null || child.SWMainComponent == null)
             {
-                // The wonderful undocumented API call I found to get the degrees of freedom in a joint.
-                // https://forum.solidworks.com/thread/57414
-                int remainingDOFs =
-                    child.SWMainComponent.GetRemainingDOFs(
-                        out int R1Status, out MathPoint RPoint1, out int R1DirStatus, out MathVector RDir1,
-                        out int R2Status, out MathPoint RPoint2, out int R2DirStatus, out MathVector RDir2,
-                        out int L1Status, out MathVector LDir1,
-                        out int L2Status, out MathVector LDir2);
+                logger.Warn("Cannot estimate joint: child or SWMainComponent is null");
+                return false;
+            }
+
+            Boolean success = false;
+            List<Component2> fixedComponents = new List<Component2>();
+            List<Mate2> limitMates = new List<Mate2>();
+            bool matesUnsuppressed = false;
+
+            try
+            {
+                // Fix parent components so that only the actual degree of freedom can be detected.
+                fixedComponents = FixComponents(parent);
+
+                // Suppress Limit Mates to properly find degrees of freedom. They don't work with the API call
+                limitMates = SuppressLimitMates(child.SWMainComponent);
+
+                int R1Status = 0, R1DirStatus = 0, R2Status = 0, R2DirStatus = 0, L1Status = 0, L2Status = 0;
+                MathPoint RPoint1 = null, RPoint2 = null;
+                MathVector RDir1 = null, RDir2 = null, LDir1 = null, LDir2 = null;
+                int remainingDOFs = -1;
+
+                try
+                {
+                    // The wonderful undocumented API call I found to get the degrees of freedom in a joint.
+                    // https://forum.solidworks.com/thread/57414
+                    remainingDOFs =
+                        child.SWMainComponent.GetRemainingDOFs(
+                            out R1Status, out RPoint1, out R1DirStatus, out RDir1,
+                            out R2Status, out RPoint2, out R2DirStatus, out RDir2,
+                            out L1Status, out LDir1,
+                            out L2Status, out LDir2);
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn("GetRemainingDOFs failed for component " + (child.SWMainComponent.Name2 ?? ""), ex);
+                    return false;
+                }
+
                 if (RPoint1 != null)
                 {
-                    logger.Info("R1: " + R1Status + ", " + RPoint1 + ", " + R1DirStatus + ", " + RDir1.ArrayData);
+                    logger.Info("R1: " + R1Status + ", " + RPoint1 + ", " + R1DirStatus + ", " + (RDir1 != null ? RDir1.ArrayData : "null"));
                 }
                 else
                 {
@@ -834,7 +1038,7 @@ namespace SW2URDF.URDFExport
 
                 if (RPoint2 != null)
                 {
-                    logger.Info("R2: " + R2Status + ", " + RPoint2 + ", " + R2DirStatus + ", " + RDir2.ArrayData);
+                    logger.Info("R2: " + R2Status + ", " + RPoint2 + ", " + R2DirStatus + ", " + (RDir2 != null ? RDir2.ArrayData : "null"));
                 }
                 else
                 {
@@ -850,50 +1054,75 @@ namespace SW2URDF.URDFExport
                 }
                 if (LDir2 != null)
                 {
-                    logger.Info("L2: " + ", " + LDir2.ArrayData);
+                    logger.Info("L2: " + L2Status + ", " + LDir2.ArrayData);
                 }
                 else
                 {
                     logger.Info("L2: " + L2Status);
                 }
 
-                degreesOfFreedom = remainingDOFs;
+                MathTransform childTransform = child.SWMainComponent.Transform2;
+                if (childTransform == null)
+                {
+                    logger.Warn("Transform2 is null for component " + (child.SWMainComponent.Name2 ?? ""));
+                    return false;
+                }
+
+                int degreesOfFreedom = remainingDOFs;
+                bool autoDetectType = string.IsNullOrEmpty(child.Joint.Type) || child.Joint.Type == "Automatically Detect";
 
                 // Convert the gotten degrees of freedom to a joint type, origin and axis
-                child.Joint.Type = "fixed";
-                child.Joint.Origin.SetXYZ(MathOps.GetXYZ(child.SWMainComponent.Transform2));
-                child.Joint.Origin.SetRPY(MathOps.GetRPY(child.SWMainComponent.Transform2));
+                if (autoDetectType)
+                {
+                    child.Joint.Type = "fixed";
+                }
+                child.Joint.Origin.SetXYZ(MathOps.GetXYZ(childTransform));
+                child.Joint.Origin.SetRPY(MathOps.GetRPY(childTransform));
 
                 if (degreesOfFreedom == 0 && (R1Status + L1Status > 0))
                 {
-                    success = true;
-                    if (R1Status == 1)
+                    if (R1Status == 1 && RDir1?.ArrayData is double[] rDir && RPoint1?.ArrayData is double[] rPt)
                     {
-                        child.Joint.Type = "continuous";
-                        child.Joint.Axis.SetXYZ(RDir1.ArrayData);
-                        child.Joint.Origin.SetXYZ(RPoint1.ArrayData);
-                        child.Joint.Origin.SetRPY(MathOps.GetRPY(child.SWMainComponent.Transform2));
+                        success = true;
+                        if (autoDetectType)
+                        {
+                            child.Joint.Type = "continuous";
+                        }
+                        child.Joint.Axis.SetXYZ(rDir);
+                        child.Joint.Origin.SetXYZ(rPt);
+                        child.Joint.Origin.SetRPY(MathOps.GetRPY(childTransform));
                         MoveOrigin(parent, child);
                     }
-                    else if (L1Status == 1)
+                    else if (L1Status == 1 && LDir1?.ArrayData is double[] lDir)
                     {
-                        child.Joint.Type = "prismatic";
-                        child.Joint.Axis.SetXYZ(LDir1.ArrayData);
-                        child.Joint.Origin.SetXYZ(MathOps.GetXYZ(child.SWMainComponent.Transform2));
-                        child.Joint.Origin.SetRPY(MathOps.GetRPY(child.SWMainComponent.Transform2));
+                        success = true;
+                        if (autoDetectType)
+                        {
+                            child.Joint.Type = "prismatic";
+                        }
+                        child.Joint.Axis.SetXYZ(lDir);
+                        child.Joint.Origin.SetXYZ(MathOps.GetXYZ(childTransform));
+                        child.Joint.Origin.SetRPY(MathOps.GetRPY(childTransform));
                         MoveOrigin(parent, child);
                     }
                 }
                 child.Joint.Origin.SetXYZ(MathOps.Threshold(child.Joint.Origin.GetXYZ(), 0.00001));
                 child.Joint.Origin.SetRPY(MathOps.Threshold(child.Joint.Origin.GetRPY(), 0.00001));
                 UnsuppressLimitMates(limitMates);
+                matesUnsuppressed = true;
                 if (limitMates.Count > 0 && ComputeJointLimits)
                 {
                     AddLimits(child.Joint, limitMates, parent.SWMainComponent, child.SWMainComponent);
                 }
             }
-
-            UnFixComponents(fixedComponents);
+            finally
+            {
+                if (!matesUnsuppressed && limitMates.Count > 0)
+                {
+                    UnsuppressLimitMates(limitMates);
+                }
+                UnFixComponents(fixedComponents);
+            }
             return success;
         }
 
@@ -924,37 +1153,51 @@ namespace SW2URDF.URDFExport
         // "Coordinate System 1 <assy/subassy/comp>" where the full Component2.Name2 is between the <>
         private MathTransform GetCoordinateSystemTransform(string CoordinateSystemName)
         {
-            ModelDoc2 ComponentModel = ActiveSWModel;
-            MathTransform ComponentTransform = default;
             if (CoordinateSystemName == null)
             {
                 throw new Exception("Coordinate system string is null");
             }
-            if (CoordinateSystemName.Contains("<") && CoordinateSystemName.Contains(">"))
+            ModelDoc2 ComponentModel = ActiveSWModel;
+            MathTransform ComponentTransform = default;
+            Dictionary<string, string> names = GetComponentRefGeoNames(CoordinateSystemName);
+            string geoName = names["geo"];
+            string componentStr = names["component"];
+
+            if (!string.IsNullOrEmpty(componentStr))
             {
-                string componentStr = "";
-                int indexFirst = CoordinateSystemName.IndexOf('<');
-                int indexLast = CoordinateSystemName.IndexOf('>', indexFirst);
-                if (indexLast > indexFirst)
+                AssemblyDoc assy = ActiveSWModel as AssemblyDoc;
+                object[] components = assy?.GetComponents(false) as object[];
+                if (components == null)
                 {
-                    componentStr =
-                        CoordinateSystemName.Substring(indexFirst + 1, indexLast - indexFirst - 1);
-                    string CoordinateSystemNameUnTrimmed = CoordinateSystemName.Substring(0, indexFirst);
-                    CoordinateSystemName = CoordinateSystemNameUnTrimmed.Trim();
+                    return null;
                 }
-                AssemblyDoc assy = (AssemblyDoc)ActiveSWModel;
-                object[] components = assy.GetComponents(false);
+                bool found = false;
                 foreach (Component2 comp in components)
                 {
-                    if (comp.Name2 == componentStr)
+                    if (comp != null && comp.Name2 == componentStr)
                     {
                         ComponentModel = comp.GetModelDoc2();
                         ComponentTransform = comp.Transform2;
+                        found = true;
+                        break;
                     }
                 }
+                if (!found || ComponentModel == null)
+                {
+                    return null;
+                }
+            }
+
+            if (ComponentModel == null)
+            {
+                return null;
             }
             MathTransform LocalCoordsysTransform =
-                ComponentModel.Extension.GetCoordinateSystemTransformByName(CoordinateSystemName);
+                ComponentModel.Extension.GetCoordinateSystemTransformByName(geoName);
+            if (LocalCoordsysTransform == null)
+            {
+                return null;
+            }
             MathTransform GlobalCoordsysTransform = (ComponentTransform == null) ?
                 LocalCoordsysTransform : LocalCoordsysTransform.Multiply(ComponentTransform);
             return GlobalCoordsysTransform;
@@ -962,18 +1205,40 @@ namespace SW2URDF.URDFExport
 
         private void MoveOrigin(Link parent, Link nonLocalizedChild)
         {
+            if (parent == null || nonLocalizedChild == null || nonLocalizedChild.SWComponents == null)
+            {
+                return;
+            }
+            double[] xyzJointAxis = nonLocalizedChild.Joint.Axis.GetXYZ();
+            if (xyzJointAxis == null || xyzJointAxis.Length < 3 ||
+                (Math.Abs(xyzJointAxis[0]) < 1e-12 &&
+                 Math.Abs(xyzJointAxis[1]) < 1e-12 &&
+                 Math.Abs(xyzJointAxis[2]) < 1e-12))
+            {
+                return;
+            }
+
             double xMax = Double.MinValue;
             double yMax = Double.MinValue;
             double zMax = Double.MinValue;
             double xMin = Double.MaxValue;
             double yMin = Double.MaxValue;
             double zMin = Double.MaxValue;
-            double[] points;
+            bool hasBox = false;
 
             foreach (Component2 comp in nonLocalizedChild.SWComponents)
             {
+                if (comp == null)
+                {
+                    continue;
+                }
                 // Returns box as [ XCorner1, YCorner1, ZCorner1, XCorner2, YCorner2, ZCorner2 ]
-                points = comp.GetBox(false, false);
+                double[] points = comp.GetBox(false, false) as double[];
+                if (points == null || points.Length < 6)
+                {
+                    continue;
+                }
+                hasBox = true;
                 xMax = MathOps.Max(points[0], points[3], xMax);
                 yMax = MathOps.Max(points[1], points[4], yMax);
                 zMax = MathOps.Max(points[2], points[5], zMax);
@@ -981,18 +1246,26 @@ namespace SW2URDF.URDFExport
                 yMin = MathOps.Min(points[1], points[4], yMin);
                 zMin = MathOps.Min(points[2], points[5], zMin);
             }
+            if (!hasBox)
+            {
+                return;
+            }
+
             string coordsys = parent.Joint.CoordinateSystemName;
             MathTransform parentTransform = GetCoordinateSystemTransform(coordsys);
+            if (parentTransform == null)
+            {
+                return;
+            }
 
             double[] xyzParent = MathOps.GetXYZ(parentTransform);
-            double[] xyzJointAxis = nonLocalizedChild.Joint.Axis.GetXYZ();
             double[] xyzOrigin = nonLocalizedChild.Joint.Origin.GetXYZ();
             double[] idealOrigin =
                 MathOps.ClosestPointOnLineToPoint(xyzParent, xyzJointAxis, xyzOrigin);
 
             nonLocalizedChild.Joint.Origin.SetXYZ(
                 MathOps.ClosestPointOnLineWithinBox(xMin, xMax, yMin, yMax, zMin, zMax,
-                    nonLocalizedChild.Joint.Axis.GetXYZ(), idealOrigin));
+                    xyzJointAxis, idealOrigin));
         }
 
         // Calculates the axis from a Reference Axis in the model
@@ -1012,54 +1285,89 @@ namespace SW2URDF.URDFExport
 
         private double[] GetRefAxis(string axisStr)
         {
+            double[] axisVector = new double[3];
+            if (string.IsNullOrEmpty(axisStr))
+            {
+                return axisVector;
+            }
+
             ModelDoc2 ComponentModel = ActiveSWModel;
-            string axisName = axisStr;
             MathTransform ComponentTransform = default;
 
-            if (axisStr.Contains("<") && axisStr.Contains(">"))
+            Dictionary<string, string> names = GetComponentRefGeoNames(axisStr);
+            string axisName = names["geo"];
+            string componentStr = names["component"];
+
+            if (!string.IsNullOrEmpty(componentStr))
             {
-                string componentStr = "";
-                int indexFirst = axisStr.IndexOf('<');
-                int indexLast = axisStr.IndexOf('>', indexFirst);
-                if (indexLast > indexFirst)
+                AssemblyDoc assy = ActiveSWModel as AssemblyDoc;
+                object[] components = assy?.GetComponents(false) as object[];
+                if (components == null)
                 {
-                    componentStr = axisStr.Substring(indexFirst + 1, indexLast - indexFirst - 1);
-                    string CoordinateSystemNameUnTrimmed = axisStr.Substring(0, indexFirst);
-                    axisName = CoordinateSystemNameUnTrimmed.Trim();
+                    return axisVector;
                 }
-                AssemblyDoc assy = (AssemblyDoc)ActiveSWModel;
-                object[] components = assy.GetComponents(false);
+                bool found = false;
                 foreach (Component2 comp in components)
                 {
-                    if (comp.Name2 == componentStr)
+                    if (comp != null && comp.Name2 == componentStr)
                     {
                         ComponentModel = comp.GetModelDoc2();
                         ComponentTransform = comp.Transform2;
+                        found = true;
+                        break;
                     }
                 }
+                if (!found)
+                {
+                    return axisVector;
+                }
             }
-            //Calculate!
-            double[] axisParams;
-            double[] axisVector = new double[3];
 
-            bool selected =
-                ComponentModel.Extension.SelectByID2(axisName, "AXIS", 0, 0, 0, false, 0, null, 0);
-            if (selected)
+            if (ComponentModel == null)
             {
-                Feature feat = ComponentModel.SelectionManager.GetSelectedObject6(1, 0);
-                RefAxis axis = (RefAxis)feat.GetSpecificFeature2();
+                return axisVector;
+            }
 
-                // GetRefAxisParams returns {startX, startY, startZ, endX, endY, endZ}
-                axisParams = axis.GetRefAxisParams();
-                axisVector[0] = axisParams[0] - axisParams[3];
-                axisVector[1] = axisParams[1] - axisParams[4];
-                axisVector[2] = axisParams[2] - axisParams[5];
+            Feature feat = null;
+            if (ComponentModel is PartDoc partDoc)
+            {
+                feat = partDoc.FeatureByName(axisName) as Feature;
+            }
+            else if (ComponentModel is AssemblyDoc subAssyDoc)
+            {
+                feat = subAssyDoc.FeatureByName(axisName) as Feature;
+            }
 
-                // Normalize and cleanup
-                axisVector = MathOps.PNorm(axisVector, 2);
+            if (feat == null)
+            {
+                bool selected =
+                    ComponentModel.Extension.SelectByID2(axisName, "AXIS", 0, 0, 0, false, 0, null, 0);
+                if (selected)
+                {
+                    feat = ComponentModel.SelectionManager.GetSelectedObject6(1, 0) as Feature;
+                }
+            }
 
-                // Transform to proper coordinates
-                axisVector = GlobalAxis(axisVector, ComponentTransform);
+            if (feat != null)
+            {
+                RefAxis axis = feat.GetSpecificFeature2() as RefAxis;
+                if (axis != null)
+                {
+                    // GetRefAxisParams returns {startX, startY, startZ, endX, endY, endZ}
+                    double[] axisParams = axis.GetRefAxisParams() as double[];
+                    if (axisParams != null && axisParams.Length >= 6)
+                    {
+                        axisVector[0] = axisParams[0] - axisParams[3];
+                        axisVector[1] = axisParams[1] - axisParams[4];
+                        axisVector[2] = axisParams[2] - axisParams[5];
+
+                        // Normalize and cleanup
+                        axisVector = MathOps.PNorm(axisVector, 2);
+
+                        // Transform to proper coordinates
+                        axisVector = GlobalAxis(axisVector, ComponentTransform);
+                    }
+                }
             }
 
             return axisVector;
@@ -1088,15 +1396,16 @@ namespace SW2URDF.URDFExport
 
         private static double[] GlobalAxis(double[] axis, Matrix<double> transform)
         {
-            double[] transformedAxis = new double[axis.Length];
-            if (transform != null)
+            if (transform == null)
             {
-                Vector<double> transformedVector = new DenseVector(new double[] { axis[0], axis[1], axis[2], 0 });
-                transformedVector = transform * transformedVector;
-                transformedAxis[0] = transformedVector[0];
-                transformedAxis[1] = transformedVector[1];
-                transformedAxis[2] = transformedVector[2];
+                return axis;
             }
+            double[] transformedAxis = new double[axis.Length];
+            Vector<double> transformedVector = new DenseVector(new double[] { axis[0], axis[1], axis[2], 0 });
+            transformedVector = transform * transformedVector;
+            transformedAxis[0] = transformedVector[0];
+            transformedAxis[1] = transformedVector[1];
+            transformedAxis[2] = transformedVector[2];
             return MathOps.Threshold(transformedAxis, 0.00001);
         }
 
@@ -1174,11 +1483,19 @@ namespace SW2URDF.URDFExport
 
         private static Dictionary<string, string> GetComponentRefGeoNames(string StringToParse)
         {
+            if (StringToParse == null)
+            {
+                return new Dictionary<string, string>
+                {
+                    ["geo"] = "",
+                    ["component"] = ""
+                };
+            }
             string RefGeoName = StringToParse;
             string ComponentName = "";
             if (StringToParse.Contains("<") && StringToParse.Contains(">"))
             {
-                int indexFirst = StringToParse.IndexOf('<');
+                int indexFirst = StringToParse.LastIndexOf('<');
                 int indexLast = StringToParse.IndexOf('>', indexFirst);
                 if (indexLast > indexFirst)
                 {
@@ -1219,13 +1536,18 @@ namespace SW2URDF.URDFExport
 
         public void UpdateReferenceGeometries()
         {
+            ReferenceCoordinateSystemNames.Clear();
+            ReferenceAxesNames.Clear();
+
+            if (ActiveSWModel == null)
+            {
+                return;
+            }
+
             List<string> coordinateSystemNames = FindRefGeoNames("CoordSys");
             List<string> axesNames = FindRefGeoNames("RefAxis");
 
-            ReferenceCoordinateSystemNames.Clear();
             ReferenceCoordinateSystemNames.AddRange(coordinateSystemNames);
-
-            ReferenceAxesNames.Clear();
             ReferenceAxesNames.AddRange(axesNames);
         }
 
@@ -1244,32 +1566,40 @@ namespace SW2URDF.URDFExport
         private static void AddLimits(Joint Joint, List<Mate2> limitMates,
             Component2 parentComponent, Component2 childComponent)
         {
-            logger.Info("Parent SW Component: " + parentComponent.Name2);
-            logger.Info("Child SW Component: " + childComponent.Name2);
+            if (Joint == null || limitMates == null || parentComponent == null || childComponent == null)
+            {
+                return;
+            }
+            logger.Info("Parent SW Component: " + (parentComponent.Name2 ?? ""));
+            logger.Info("Child SW Component: " + (childComponent.Name2 ?? ""));
             // The number of limit Mates should only be one. But for completeness, I cycle through
             // every found limit mate.
             foreach (Mate2 swMate in limitMates)
             {
+                if (swMate == null)
+                {
+                    continue;
+                }
                 logger.Info("Determining limit mate eligibility ");
                 List<Component2> entities = new List<Component2>();
                 for (int i = 0; i < swMate.GetMateEntityCount(); i++)
                 {
                     MateEntity2 entity = swMate.MateEntity(i);
-                    
-                    // Check if entity.ReferenceComponent is null and skip if so
-                    if (entity.ReferenceComponent == null)
+
+                    // Check if entity or entity.ReferenceComponent is null and skip if so
+                    if (entity == null || entity.ReferenceComponent == null)
                     {
                         logger.Warn("Mate entity has no reference component");
                         continue;
                     }
-                    
+
                     entities.Add(entity.ReferenceComponent);
-                    logger.Info("Adding component entity: " + entity.ReferenceComponent.Name2);
+                    logger.Info("Adding component entity: " + (entity.ReferenceComponent.Name2 ?? ""));
 
                     Component2 parent = entity.ReferenceComponent.GetParent();
                     while (parent != null)
                     {
-                        logger.Info("Adding component entity: " + parent.Name2);
+                        logger.Info("Adding component entity: " + (parent.Name2 ?? ""));
                         entities.Add(parent);
                         parent = parent.GetParent();
                     }
@@ -1279,7 +1609,7 @@ namespace SW2URDF.URDFExport
                 {
                     // [TODO] This assumes the limit mate limits the right degree of freedom,
                     // it really should check that assumption
-                    if ((Joint.Type == "continuous" && swMate.Type ==
+                    if (((Joint.Type == "continuous" || Joint.Type == "revolute") && swMate.Type ==
                             (int)swMateType_e.swMateANGLE) ||
                         (Joint.Type == "prismatic" && swMate.Type ==
                             (int)swMateType_e.swMateDISTANCE))
@@ -1312,8 +1642,12 @@ namespace SW2URDF.URDFExport
         private static List<Mate2> SuppressLimitMates(IComponent2 component)
         {
             List<Mate2> limitMates = new List<Mate2>();
+            if (component == null)
+            {
+                return limitMates;
+            }
 
-            object[] objs = component.GetMates();
+            object[] objs = component.GetMates() as object[];
 
             //limit mates aren't always present
             if (objs != null)
@@ -1322,8 +1656,24 @@ namespace SW2URDF.URDFExport
                 {
                     if (obj is Mate2 swMate)
                     {
+                        if (swMate.Type != (int)swMateType_e.swMateDISTANCE &&
+                            swMate.Type != (int)swMateType_e.swMateANGLE)
+                        {
+                            continue;
+                        }
                         if (swMate.MinimumVariation != swMate.MaximumVariation)
                         {
+                            Feature feat = swMate as Feature;
+                            if (feat == null)
+                            {
+                                continue;
+                            }
+                            bool[] supp = feat.IsSuppressed2(
+                                (int)swInConfigurationOpts_e.swThisConfiguration, null) as bool[];
+                            if (supp != null && supp.Length > 0 && supp[0])
+                            {
+                                continue;
+                            }
                             limitMates.Add(swMate);
                         }
                     }
@@ -1333,7 +1683,7 @@ namespace SW2URDF.URDFExport
             foreach (Mate2 swMate in limitMates)
             {
                 Feature feat = (Feature)swMate;
-                feat.Select(false);
+                feat.Select2(false, 0);
                 feat.SetSuppression2((int)swFeatureSuppressionAction_e.swSuppressFeature,
                     (int)swInConfigurationOpts_e.swThisConfiguration, null);
             }
@@ -1344,25 +1694,39 @@ namespace SW2URDF.URDFExport
         // Unsuppresses limit mates that were suppressed before
         private static void UnsuppressLimitMates(List<Mate2> limitMates)
         {
+            if (limitMates == null)
+            {
+                return;
+            }
             foreach (Mate2 swMate in limitMates)
             {
-                Feature feat = (Feature)swMate;
-                feat.SetSuppression2((int)swFeatureSuppressionAction_e.swUnSuppressFeature,
-                    (int)swInConfigurationOpts_e.swThisConfiguration, null);
+                Feature feat = swMate as Feature;
+                if (feat != null)
+                {
+                    feat.SetSuppression2((int)swFeatureSuppressionAction_e.swUnSuppressFeature,
+                        (int)swInConfigurationOpts_e.swThisConfiguration, null);
+                }
             }
         }
 
         //Unfixes components that were fixed to find the free degree of freedom
         private void UnFixComponents(List<Component2> components)
         {
+            if (components == null || components.Count == 0)
+            {
+                return;
+            }
             foreach (Component2 comp in components)
             {
-                logger.Info("Unfixing component " + comp.GetID());
+                if (comp != null)
+                {
+                    logger.Info("Unfixing component " + comp.GetID());
+                }
             }
 
             CommonSwOperations.SelectComponents(ActiveSWModel, components, true);
-            AssemblyDoc assy = (AssemblyDoc)ActiveSWModel;
-            assy.UnfixComponent();
+            AssemblyDoc assy = ActiveSWModel as AssemblyDoc;
+            assy?.UnfixComponent();
         }
 
         //Verifies that the reference geometry still exists. This can happen if the reference
@@ -1371,10 +1735,24 @@ namespace SW2URDF.URDFExport
         {
             if (!CheckRefCoordsysExists(link.Joint.CoordinateSystemName))
             {
+                if (!string.IsNullOrEmpty(link.Joint.CoordinateSystemName) &&
+                    link.Joint.CoordinateSystemName != "Automatically Generate")
+                {
+                    logger.Warn($"Coordinate system '{link.Joint.CoordinateSystemName}' for link '{link.Name}' " +
+                        $"was not found in available reference coordinate systems ({ReferenceCoordinateSystemNames.Count} found); " +
+                        "falling back to 'Automatically Generate'");
+                }
                 link.Joint.CoordinateSystemName = "Automatically Generate";
             }
-            if (!CheckRefAxisExists(link.Joint.AxisName))
+            if (!link.isFixedFrame && link.Joint.Type != "fixed" && !CheckRefAxisExists(link.Joint.AxisName))
             {
+                if (!string.IsNullOrEmpty(link.Joint.AxisName) &&
+                    link.Joint.AxisName != "Automatically Generate")
+                {
+                    logger.Warn($"Reference axis '{link.Joint.AxisName}' for link '{link.Name}' " +
+                        $"was not found in available reference axes ({ReferenceAxesNames.Count} found); " +
+                        "falling back to 'Automatically Generate'");
+                }
                 link.Joint.AxisName = "Automatically Generate";
             }
         }
@@ -1391,7 +1769,15 @@ namespace SW2URDF.URDFExport
 
         private List<Component2> GetParentAncestorComponents(Link node)
         {
-            List<Component2> components = new List<Component2>(node.SWComponents);
+            List<Component2> components = new List<Component2>();
+            if (node == null)
+            {
+                return components;
+            }
+            if (node.SWComponents != null)
+            {
+                components.AddRange(node.SWComponents);
+            }
             if (node.Parent != null)
             {
                 components.AddRange(GetParentAncestorComponents(node.Parent));
@@ -1402,11 +1788,23 @@ namespace SW2URDF.URDFExport
         //Used to fix components to estimate the degree of freedom.
         private List<Component2> FixComponents(Link parent)
         {
+            List<Component2> componentsToUnfix = new List<Component2>();
+            if (parent == null)
+            {
+                return componentsToUnfix;
+            }
             logger.Info("Fixing components for " + parent.Name);
             List<Component2> componentsToFix = GetParentAncestorComponents(parent);
-            List<Component2> componentsToUnfix = new List<Component2>();
+            if (componentsToFix.Count == 0)
+            {
+                return componentsToUnfix;
+            }
             foreach (Component2 comp in componentsToFix)
             {
+                if (comp == null)
+                {
+                    continue;
+                }
                 logger.Info("Fixing " + comp.GetID());
                 if (!comp.IsFixed())
                 {
@@ -1418,8 +1816,8 @@ namespace SW2URDF.URDFExport
                 }
             }
             CommonSwOperations.SelectComponents(ActiveSWModel, componentsToFix, true);
-            AssemblyDoc assy = (AssemblyDoc)ActiveSWModel;
-            assy.FixComponent();
+            AssemblyDoc assy = ActiveSWModel as AssemblyDoc;
+            assy?.FixComponent();
             return componentsToUnfix;
         }
 
