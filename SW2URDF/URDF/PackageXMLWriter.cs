@@ -1,12 +1,13 @@
 ﻿using log4net;
 using SW2URDF.Utilities;
+using System;
 using System.Text;
 using System.Xml;
 
 namespace SW2URDF.URDF
 {
     //A class that just writes the bare minimum of the manifest file necessary for ROS packages.
-    public class PackageXMLWriter
+    public class PackageXMLWriter : IDisposable
     {
         public XmlWriter writer;
         private static readonly ILog logger = Logger.GetLogger();
@@ -21,6 +22,11 @@ namespace SW2URDF.URDF
             logger.Info("Creating package.xml at " + savePath);
             writer = XmlWriter.Create(savePath, settings);
         }
+
+        public void Dispose()
+        {
+            writer?.Close();
+        }
     }
 
     //The base class for packageXML elements. Again, I guess I like having empty base classes
@@ -33,6 +39,7 @@ namespace SW2URDF.URDF
     {
         public Description description;
         public Dependencies dependencies;
+        public Maintainer maintainer;
         public Author author;
         public License license;
 
@@ -45,6 +52,7 @@ namespace SW2URDF.URDF
                 new string[] {
                     "roslaunch", "robot_state_publisher", "rviz", "joint_state_publisher_gui", "gazebo" });
 
+            maintainer = new Maintainer("TODO");
             author = new Author("TODO");
 
             license = new License("BSD");
@@ -53,26 +61,33 @@ namespace SW2URDF.URDF
         public void WriteElement(PackageXMLWriter mWriter)
         {
             XmlWriter writer = mWriter.writer;
-            writer.WriteStartDocument();
-            writer.WriteStartElement("package");
-            writer.WriteAttributeString("format", "2");
+            try
+            {
+                writer.WriteStartDocument();
+                writer.WriteStartElement("package");
+                writer.WriteAttributeString("format", "2");
 
-            description.WriteElement(writer);
+                description.WriteElement(writer);
 
-            author.WriteElement(writer);
-            license.WriteElement(writer);
-            dependencies.WriteElement(writer);
+                maintainer.WriteElement(writer);
+                license.WriteElement(writer);
+                author.WriteElement(writer);
+                dependencies.WriteElement(writer);
 
-            writer.WriteStartElement("export");
+                writer.WriteStartElement("export");
 
-            writer.WriteStartElement("architecture_independent");
-            writer.WriteEndElement();
+                writer.WriteStartElement("architecture_independent");
+                writer.WriteEndElement();
 
-            writer.WriteEndElement();
+                writer.WriteEndElement();
 
-            writer.WriteEndElement();
-            writer.WriteEndDocument();
-            writer.Close();
+                writer.WriteEndElement();
+                writer.WriteEndDocument();
+            }
+            finally
+            {
+                writer.Close();
+            }
         }
     }
 
@@ -145,6 +160,25 @@ namespace SW2URDF.URDF
         }
     }
 
+    //The maintainer element of the manifest file
+    public class Maintainer : PackageElement
+    {
+        private readonly string name;
+
+        public Maintainer(string name)
+        {
+            this.name = name;
+        }
+
+        public void WriteElement(XmlWriter writer)
+        {
+            writer.WriteStartElement("maintainer");
+            writer.WriteAttributeString("email", name + "@email.com");
+            writer.WriteString(name);
+            writer.WriteEndElement();
+        }
+    }
+
     //The author element of the manifest file
     public class Author : PackageElement
     {
@@ -159,10 +193,6 @@ namespace SW2URDF.URDF
         {
             writer.WriteStartElement("author");
             writer.WriteString(name);
-            writer.WriteEndElement();
-
-            writer.WriteStartElement("maintainer");
-            writer.WriteAttributeString("email", name + "@email.com");
             writer.WriteEndElement();
         }
     }

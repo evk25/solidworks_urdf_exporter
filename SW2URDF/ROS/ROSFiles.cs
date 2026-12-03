@@ -21,6 +21,7 @@ THE SOFTWARE.
 */
 
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using System.Xml;
 
@@ -61,7 +62,7 @@ namespace SW2URDF.ROS
         {
             writer.WriteStartElement("arg");
             writer.WriteAttributeString("name", argName);
-            if (argDefault.Length > 0)
+            if (!string.IsNullOrEmpty(argDefault))
             {
                 writer.WriteAttributeString("default", argDefault);
             }
@@ -87,12 +88,12 @@ namespace SW2URDF.ROS
             writer.WriteStartElement("param");
             writer.WriteAttributeString("name", paramName);
 
-            if (paramValue.Length > 0)
+            if (!string.IsNullOrEmpty(paramValue))
             {
                 writer.WriteAttributeString("value", paramValue);
             }
 
-            if (paramTextFile.Length > 0)
+            if (!string.IsNullOrEmpty(paramTextFile))
             {
                 writer.WriteAttributeString("textfile", paramTextFile);
             }
@@ -127,19 +128,19 @@ namespace SW2URDF.ROS
             writer.WriteAttributeString("pkg", nodePkg);
             writer.WriteAttributeString("type", nodeType);
 
-            if (nodeArgs.Length != 0)
+            if (!string.IsNullOrEmpty(nodeArgs))
             {
                 writer.WriteAttributeString("args", nodeArgs);
             }
 
-            if (nodeOutput.Length != 0)
+            if (!string.IsNullOrEmpty(nodeOutput))
             {
                 writer.WriteAttributeString("output", nodeOutput);
             }
 
             if (nodeRespawn)
             {
-                writer.WriteAttributeString("respawn", "True");
+                writer.WriteAttributeString("respawn", "true");
             }
 
             writer.WriteEndElement();
@@ -190,7 +191,6 @@ namespace SW2URDF.ROS
 
         public void WriteFile(string dir)
         {
-            XmlWriter writer;
             XmlWriterSettings settings = new XmlWriterSettings
             {
                 Encoding = new UTF8Encoding(false),
@@ -199,20 +199,20 @@ namespace SW2URDF.ROS
                 NewLineOnAttributes = true
             };
 
-            string displayLaunch = dir + @"gazebo.launch";
-            writer = XmlWriter.Create(displayLaunch, settings);
-
-            writer.WriteStartDocument();
-            writer.WriteStartElement("launch");
-
-            foreach (LaunchElement element in elements)
+            string gazeboLaunch = Path.Combine(dir, "gazebo.launch");
+            using (XmlWriter writer = XmlWriter.Create(gazeboLaunch, settings))
             {
-                element.WriteFile(writer);
-            }
+                writer.WriteStartDocument();
+                writer.WriteStartElement("launch");
 
-            writer.WriteEndElement();
-            writer.WriteEndDocument();
-            writer.Close();
+                foreach (LaunchElement element in elements)
+                {
+                    element.WriteFile(writer);
+                }
+
+                writer.WriteEndElement();
+                writer.WriteEndDocument();
+            }
         }
     }
 
@@ -239,7 +239,6 @@ namespace SW2URDF.ROS
 
         public void WriteFiles(string dir)
         {
-            XmlWriter writer;
             XmlWriterSettings settings = new XmlWriterSettings
             {
                 Encoding = new UTF8Encoding(false),
@@ -248,20 +247,20 @@ namespace SW2URDF.ROS
                 NewLineOnAttributes = true
             };
 
-            string displayLaunch = dir + @"display.launch";
-            writer = XmlWriter.Create(displayLaunch, settings);
-
-            writer.WriteStartDocument();
-            writer.WriteStartElement("launch");
-
-            foreach (LaunchElement element in elements)
+            string displayLaunch = Path.Combine(dir, "display.launch");
+            using (XmlWriter writer = XmlWriter.Create(displayLaunch, settings))
             {
-                element.WriteFile(writer);
-            }
+                writer.WriteStartDocument();
+                writer.WriteStartElement("launch");
 
-            writer.WriteEndElement();
-            writer.WriteEndDocument();
-            writer.Close();
+                foreach (LaunchElement element in elements)
+                {
+                    element.WriteFile(writer);
+                }
+
+                writer.WriteEndElement();
+                writer.WriteEndDocument();
+            }
         }
     }
 }
