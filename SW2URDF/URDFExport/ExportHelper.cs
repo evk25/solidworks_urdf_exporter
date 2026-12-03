@@ -368,11 +368,12 @@ namespace SW2URDF.URDFExport
                     string collisionMeshFilename = package.MeshesDirectory + linkName + "_collision" + ext;
                     string windowsCollisionMeshFileName = package.WindowsMeshesDirectory + linkName + "_collision" + ext;
 
-                    // Do not filter out hiddenComponentNames when exporting explicitly selected collision
-                    // components so users can keep simplified collider parts hidden during normal CAD work.
+                    // Do not filter out hiddenComponentNames or Envelope components when exporting explicitly
+                    // selected collision components so users can keep simplified collider parts hidden and/or
+                    // marked as Envelopes (excluded from assembly mass properties and BOM) during normal CAD work.
                     bool collisionMeshSaved = !exportSTL || ((meshFormat == MeshExportFormat.THREEDXML)
-                        ? Save3dxml(link, link.SWComponentsCollision, windowsCollisionMeshFileName, null, adjustVisualOrigin: false, adjustCollisionOrigin: true)
-                        : SaveSTL(link, link.SWComponentsCollision, windowsCollisionMeshFileName, null));
+                        ? Save3dxml(link, link.SWComponentsCollision, windowsCollisionMeshFileName, null, adjustVisualOrigin: false, adjustCollisionOrigin: true, includeEnvelopes: true)
+                        : SaveSTL(link, link.SWComponentsCollision, windowsCollisionMeshFileName, null, includeEnvelopes: true));
                     if (collisionMeshSaved)
                     {
                         link.Collision.Geometry.Mesh.Filename = collisionMeshFilename;
@@ -386,7 +387,8 @@ namespace SW2URDF.URDFExport
         }
 
         private bool Save3dxml(Link link, List<Component2> sourceComponents, string windowsMeshFilename,
-            HashSet<string> hiddenComponentNames = null, bool adjustVisualOrigin = true, bool adjustCollisionOrigin = true)
+            HashSet<string> hiddenComponentNames = null, bool adjustVisualOrigin = true, bool adjustCollisionOrigin = true,
+            bool includeEnvelopes = false)
         {
             int errors = 0;
             int warnings = 0;
@@ -401,65 +403,76 @@ namespace SW2URDF.URDFExport
             logger.Info(link.Name + ": Reference geometry name " + names["component"]);
 
             List<Component2> componentsToShow =
-                CommonSwOperations.ExpandComponentsWithDescendants(sourceComponents, hiddenComponentNames);
+                CommonSwOperations.ExpandComponentsWithDescendants(sourceComponents, hiddenComponentNames, includeEnvelopes);
             logger.Info(link.Name + ": Showing " + componentsToShow.Count + " components (from " +
                 (sourceComponents?.Count ?? 0) + " link components) for mesh export");
-            CommonSwOperations.ShowComponents(ActiveSWModel, componentsToShow);
 
-            int saveOptions = (int)swSaveAsOptions_e.swSaveAsOptions_Silent |
-                (int)swSaveAsOptions_e.swSaveAsOptions_Copy;
-            SetLinkSpecificSTLPreferences(names["geo"], link.STLQualityFine, ActiveDoc);
-
-            logger.Info("Saving 3dxml to " + windowsMeshFilename);
-
-            // Adjust only Visual and/or Collision origins; do not call LocalizeLink on Inertial
-            // (assembly links already have Inertial computed in the joint coordinate frame).
-            if (!string.IsNullOrEmpty(coordsysName))
+            List<Component2> toggledEnvelopes = includeEnvelopes
+                ? TemporarilyDisableEnvelopes(ActiveDoc as AssemblyDoc, componentsToShow)
+                : new List<Component2>();
+            bool saved = false;
+            try
             {
-                MathTransform coordSysTransform = GetCoordinateSystemTransform(coordsysName);
-                if (coordSysTransform != null)
+                CommonSwOperations.ShowComponents(ActiveSWModel, componentsToShow);
+
+                int saveOptions = (int)swSaveAsOptions_e.swSaveAsOptions_Silent |
+                    (int)swSaveAsOptions_e.swSaveAsOptions_Copy;
+                SetLinkSpecificSTLPreferences(names["geo"], link.STLQualityFine, ActiveDoc);
+
+                logger.Info("Saving 3dxml to " + windowsMeshFilename);
+
+                // Adjust only Visual and/or Collision origins; do not call LocalizeLink on Inertial
+                // (assembly links already have Inertial computed in the joint coordinate frame).
+                if (!string.IsNullOrEmpty(coordsysName))
                 {
-                    Matrix<double> globalTransformInverse = MathOps.GetTransformation(coordSysTransform).Inverse();
-
-                    if (adjustVisualOrigin)
+                    MathTransform coordSysTransform = GetCoordinateSystemTransform(coordsysName);
+                    if (coordSysTransform != null)
                     {
-                        Matrix<double> linkVisualTransform =
-                            MathOps.GetTransformation(link.Visual.Origin.GetXYZ(), link.Visual.Origin.GetRPY());
-                        Matrix<double> localVisualTransform = globalTransformInverse * linkVisualTransform;
-                        link.Visual.Origin.SetXYZ(MathOps.GetXYZ(localVisualTransform));
-                        link.Visual.Origin.SetRPY(MathOps.GetRPY(localVisualTransform));
+                        Matrix<double> globalTransformInverse = MathOps.GetTransformation(coordSysTransform).Inverse();
+
+                        if (adjustVisualOrigin)
+                        {
+                            Matrix<double> linkVisualTransform =
+                                MathOps.GetTransformation(link.Visual.Origin.GetXYZ(), link.Visual.Origin.GetRPY());
+                            Matrix<double> localVisualTransform = globalTransformInverse * linkVisualTransform;
+                            link.Visual.Origin.SetXYZ(MathOps.GetXYZ(localVisualTransform));
+                            link.Visual.Origin.SetRPY(MathOps.GetRPY(localVisualTransform));
+                        }
+
+                        if (adjustCollisionOrigin)
+                        {
+                            Matrix<double> linkCollisionTransform =
+                                MathOps.GetTransformation(link.Collision.Origin.GetXYZ(), link.Collision.Origin.GetRPY());
+                            Matrix<double> localCollisionTransform = globalTransformInverse * linkCollisionTransform;
+                            link.Collision.Origin.SetXYZ(MathOps.GetXYZ(localCollisionTransform));
+                            link.Collision.Origin.SetRPY(MathOps.GetRPY(localCollisionTransform));
+                        }
                     }
-
-                    if (adjustCollisionOrigin)
+                    else
                     {
-                        Matrix<double> linkCollisionTransform =
-                            MathOps.GetTransformation(link.Collision.Origin.GetXYZ(), link.Collision.Origin.GetRPY());
-                        Matrix<double> localCollisionTransform = globalTransformInverse * linkCollisionTransform;
-                        link.Collision.Origin.SetXYZ(MathOps.GetXYZ(localCollisionTransform));
-                        link.Collision.Origin.SetRPY(MathOps.GetRPY(localCollisionTransform));
+                        logger.Warn("coordSysTransform was null : " + coordsysName);
                     }
                 }
-                else
+
+                saved = ActiveDoc.Extension.SaveAs3(windowsMeshFilename,
+                    (int)swSaveAsVersion_e.swSaveAsCurrentVersion, saveOptions, null, null, ref errors, ref warnings);
+
+                if (!saved || errors != 0 || warnings != 0)
                 {
-                    logger.Warn("coordSysTransform was null : " + coordsysName);
+                    logger.Warn("Exporting 3dxml for link " + link.Name + " failed with error " + errors +
+                        " or warnings " + warnings);
                 }
             }
-
-            bool saved = ActiveDoc.Extension.SaveAs3(windowsMeshFilename,
-                (int)swSaveAsVersion_e.swSaveAsCurrentVersion, saveOptions, null, null, ref errors, ref warnings);
-
-            CommonSwOperations.HideComponents(ActiveSWModel, componentsToShow);
-
-            if (!saved || errors != 0 || warnings != 0)
+            finally
             {
-                logger.Warn("Exporting 3dxml for link " + link.Name + " failed with error " + errors +
-                    " or warnings " + warnings);
+                CommonSwOperations.HideComponents(ActiveSWModel, componentsToShow);
+                RestoreEnvelopes(ActiveDoc as AssemblyDoc, toggledEnvelopes);
             }
             return saved && errors == 0;
         }
 
         private bool SaveSTL(Link link, List<Component2> sourceComponents, string windowsMeshFilename,
-            HashSet<string> hiddenComponentNames = null)
+            HashSet<string> hiddenComponentNames = null, bool includeEnvelopes = false)
         {
             int errors = 0;
             int warnings = 0;
@@ -474,10 +487,13 @@ namespace SW2URDF.URDFExport
             logger.Info(link.Name + ": Reference geometry name " + names["component"]);
 
             List<Component2> componentsToShow =
-                CommonSwOperations.ExpandComponentsWithDescendants(sourceComponents, hiddenComponentNames);
+                CommonSwOperations.ExpandComponentsWithDescendants(sourceComponents, hiddenComponentNames, includeEnvelopes);
             logger.Info(link.Name + ": Showing " + componentsToShow.Count + " components (from " +
                 (sourceComponents?.Count ?? 0) + " link components) for mesh export");
-            CommonSwOperations.ShowComponents(ActiveSWModel, componentsToShow);
+            if (componentsToShow.Count == 0 && sourceComponents != null && sourceComponents.Count > 0)
+            {
+                logger.Warn(link.Name + ": No exportable components found (check if selected components are suppressed).");
+            }
 
             bool isSubcomponentCoordSys = !string.IsNullOrEmpty(names["component"]);
             Matrix<double> globalToLocal = null;
@@ -495,22 +511,48 @@ namespace SW2URDF.URDFExport
                 }
             }
 
-            int saveOptions = (int)swSaveAsOptions_e.swSaveAsOptions_Silent |
-                (int)swSaveAsOptions_e.swSaveAsOptions_Copy;
-            // SolidWorks STL export only recognizes top-level coordinate systems; for subcomponent
-            // coordinate systems, export in the default global assembly frame ("") and transform the
-            // binary STL vertices/normals into the subcomponent coordinate frame directly.
-            SetLinkSpecificSTLPreferences(globalToLocal != null ? "" : names["geo"], link.STLQualityFine, ActiveDoc);
-
-            logger.Info("Saving STL to " + windowsMeshFilename);
-            bool saved = ActiveDoc.Extension.SaveAs3(windowsMeshFilename,
-                (int)swSaveAsVersion_e.swSaveAsCurrentVersion, saveOptions, null, null, ref errors, ref warnings);
-            if (!saved || errors != 0 || warnings != 0)
+            List<Component2> toggledEnvelopes = includeEnvelopes
+                ? TemporarilyDisableEnvelopes(ActiveDoc as AssemblyDoc, componentsToShow)
+                : new List<Component2>();
+            bool saved = false;
+            try
             {
-                logger.Warn("Exporting STL for link " + link.Name + " failed with error " + errors +
-                    " or warnings " + warnings);
+                CommonSwOperations.ShowComponents(ActiveSWModel, componentsToShow);
+
+                int saveOptions = (int)swSaveAsOptions_e.swSaveAsOptions_Silent |
+                    (int)swSaveAsOptions_e.swSaveAsOptions_Copy;
+                // SolidWorks STL export only recognizes top-level coordinate systems; for subcomponent
+                // coordinate systems, export in the default global assembly frame ("") and transform the
+                // binary STL vertices/normals into the subcomponent coordinate frame directly.
+                SetLinkSpecificSTLPreferences(globalToLocal != null ? "" : names["geo"], link.STLQualityFine, ActiveDoc);
+
+                logger.Info("Saving STL to " + windowsMeshFilename);
+                saved = ActiveDoc.Extension.SaveAs3(windowsMeshFilename,
+                    (int)swSaveAsVersion_e.swSaveAsCurrentVersion, saveOptions, null, null, ref errors, ref warnings);
+                if (!saved || errors != 0 || warnings != 0)
+                {
+                    logger.Warn("Exporting STL for link " + link.Name + " failed with error " + errors +
+                        " or warnings " + warnings);
+                }
             }
-            CommonSwOperations.HideComponents(ActiveSWModel, componentsToShow);
+            finally
+            {
+                CommonSwOperations.HideComponents(ActiveSWModel, componentsToShow);
+                RestoreEnvelopes(ActiveDoc as AssemblyDoc, toggledEnvelopes);
+            }
+
+            // Fallback: if SolidWorks still wrote an empty 0-triangle STL for a single envelope part
+            // (e.g. a virtual/nested subassembly envelope that refused CompConfigProperties6), export
+            // the part's own ModelDoc2 directly and transform into the target link coordinate frame.
+            bool hasGeometry = saved && errors == 0 && File.Exists(windowsMeshFilename) &&
+                new FileInfo(windowsMeshFilename).Length > 84;
+            if (!hasGeometry && includeEnvelopes && componentsToShow.Count == 1)
+            {
+                if (TryExportSingleComponentSTL(componentsToShow[0], coordsysName, link.STLQualityFine, windowsMeshFilename))
+                {
+                    return true;
+                }
+            }
 
             bool corrected = saved && errors == 0 && (globalToLocal != null
                 ? TransformAndCorrectSTLMesh(windowsMeshFilename, globalToLocal)
@@ -520,7 +562,120 @@ namespace SW2URDF.URDFExport
                 logger.Warn("There was an issue exporting the STL for " + link.Name + ". It " +
                     "may not be readable by CAD programs that aren't SolidWorks");
             }
-            return saved && errors == 0 && File.Exists(windowsMeshFilename) && new FileInfo(windowsMeshFilename).Length >= 84;
+            bool fileValid = saved && errors == 0 && File.Exists(windowsMeshFilename) && new FileInfo(windowsMeshFilename).Length > 84;
+            if (!fileValid && File.Exists(windowsMeshFilename) && new FileInfo(windowsMeshFilename).Length <= 84)
+            {
+                logger.Warn("Exported STL for " + link.Name + " (" + windowsMeshFilename + ") contains 0 triangles.");
+            }
+            return fileValid;
+        }
+
+        private static bool SetComponentEnvelope(AssemblyDoc assyDoc, Component2 comp, bool isEnvelope, bool visibility, bool excludeFromBom)
+        {
+            if (assyDoc == null || comp == null)
+            {
+                return false;
+            }
+            ModelDoc2 model = assyDoc as ModelDoc2;
+            model?.ClearSelection2(true);
+            if (!comp.Select4(false, null, false))
+            {
+                return false;
+            }
+            string refConfig = comp.ReferencedConfiguration ?? "";
+            bool useNamedConfig = !string.IsNullOrEmpty(refConfig);
+            return assyDoc.CompConfigProperties6(
+                comp.GetSuppression2(),
+                comp.Solving,
+                visibility,
+                useNamedConfig,
+                refConfig,
+                excludeFromBom,
+                isEnvelope,
+                0);
+        }
+
+        private List<Component2> TemporarilyDisableEnvelopes(AssemblyDoc assyDoc, List<Component2> components)
+        {
+            List<Component2> toggled = new List<Component2>();
+            if (assyDoc == null || components == null)
+            {
+                return toggled;
+            }
+            foreach (Component2 comp in components)
+            {
+                if (comp != null && comp.IsEnvelope())
+                {
+                    bool ok = SetComponentEnvelope(assyDoc, comp, isEnvelope: false, visibility: true, excludeFromBom: true);
+                    if (ok)
+                    {
+                        toggled.Add(comp);
+                        logger.Info("Temporarily disabled Envelope state on " + comp.Name2 + " for collision mesh export");
+                    }
+                    else
+                    {
+                        logger.Warn("Could not disable Envelope state on " + comp.Name2 + " via CompConfigProperties6");
+                    }
+                }
+            }
+            return toggled;
+        }
+
+        private void RestoreEnvelopes(AssemblyDoc assyDoc, List<Component2> toggledEnvelopes)
+        {
+            if (assyDoc == null || toggledEnvelopes == null || toggledEnvelopes.Count == 0)
+            {
+                return;
+            }
+            foreach (Component2 comp in toggledEnvelopes)
+            {
+                if (comp != null)
+                {
+                    bool ok = SetComponentEnvelope(assyDoc, comp, isEnvelope: true, visibility: false, excludeFromBom: true);
+                    if (!ok)
+                    {
+                        logger.Warn("Failed to restore Envelope state on " + comp.Name2);
+                    }
+                }
+            }
+        }
+
+        private bool TryExportSingleComponentSTL(Component2 comp, string coordsysName, bool fineQuality, string windowsMeshFilename)
+        {
+            ModelDoc2 compDoc = comp?.GetModelDoc2();
+            if (compDoc == null)
+            {
+                return false;
+            }
+
+            logger.Info("Falling back to direct component STL export for " + comp.Name2);
+            int errors = 0;
+            int warnings = 0;
+            int saveOptions = (int)swSaveAsOptions_e.swSaveAsOptions_Silent |
+                (int)swSaveAsOptions_e.swSaveAsOptions_Copy;
+            SetLinkSpecificSTLPreferences("", fineQuality, compDoc);
+            bool saved = compDoc.Extension.SaveAs3(windowsMeshFilename,
+                (int)swSaveAsVersion_e.swSaveAsCurrentVersion, saveOptions, null, null, ref errors, ref warnings);
+            if (!saved || errors != 0 || !File.Exists(windowsMeshFilename) || new FileInfo(windowsMeshFilename).Length <= 84)
+            {
+                logger.Warn("Direct component STL export failed for " + comp.Name2 +
+                    " (errors=" + errors + ", warnings=" + warnings + ")");
+                return false;
+            }
+
+            Matrix<double> compToGlobal = comp.Transform2 != null
+                ? MathOps.GetTransformation(comp.Transform2)
+                : Matrix<double>.Build.DenseIdentity(4);
+            Matrix<double> partToLocal = compToGlobal;
+            if (!string.IsNullOrEmpty(coordsysName))
+            {
+                MathTransform coordSysTransform = GetCoordinateSystemTransform(coordsysName);
+                if (coordSysTransform != null)
+                {
+                    partToLocal = MathOps.GetTransformation(coordSysTransform).Inverse() * compToGlobal;
+                }
+            }
+            return TransformAndCorrectSTLMesh(windowsMeshFilename, partToLocal);
         }
 
         public void ExportLink(bool zIsUp)

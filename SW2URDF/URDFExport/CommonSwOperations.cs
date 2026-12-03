@@ -135,19 +135,19 @@ namespace SW2URDF.URDFExport
         }
 
         // Expands a list of components (which may include nested sub-assemblies) to also include
-        // all non-suppressed, non-envelope, non-excluded descendant components so that ShowComponent2/HideComponent2
+        // all non-suppressed, non-excluded descendant components so that ShowComponent2/HideComponent2
         // properly displays/hides geometry inside hidden parent sub-assemblies.
         public static List<Component2> ExpandComponentsWithDescendants(
-            List<Component2> components, HashSet<string> excludedHiddenNames = null)
+            List<Component2> components, HashSet<string> excludedHiddenNames = null, bool includeEnvelopes = false)
         {
             List<Component2> expanded = new List<Component2>();
             HashSet<string> seen = new HashSet<string>();
-            ExpandComponentsRecursive(components, excludedHiddenNames, seen, expanded);
+            ExpandComponentsRecursive(components, excludedHiddenNames, includeEnvelopes, seen, expanded);
             return expanded;
         }
 
         private static void ExpandComponentsRecursive(
-            IEnumerable<Component2> components, HashSet<string> excludedHiddenNames,
+            IEnumerable<Component2> components, HashSet<string> excludedHiddenNames, bool includeEnvelopes,
             HashSet<string> seen, List<Component2> expanded)
         {
             if (components == null)
@@ -156,7 +156,7 @@ namespace SW2URDF.URDFExport
             }
             foreach (Component2 comp in components)
             {
-                if (comp == null || comp.IsSuppressed() || comp.IsEnvelope())
+                if (comp == null || comp.IsSuppressed() || (!includeEnvelopes && comp.IsEnvelope()))
                 {
                     continue;
                 }
@@ -180,7 +180,7 @@ namespace SW2URDF.URDFExport
                             childList.Add(child);
                         }
                     }
-                    ExpandComponentsRecursive(childList, excludedHiddenNames, seen, expanded);
+                    ExpandComponentsRecursive(childList, excludedHiddenNames, includeEnvelopes, seen, expanded);
                 }
             }
         }
