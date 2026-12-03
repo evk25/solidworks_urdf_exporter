@@ -69,7 +69,7 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 | **3. URDF Model, XML/ROS Writers, CSV & Package Generation** | `64e6739`, `2ed4e5d`, `8b32adf`, `0e330cc`, `357af42`, `9c65884` | `64e6739` introduces `Inertia.SetInertiaTensor` (used by `50d4896`). |
 | **4. Export Pipeline, Sub-Assembly STLs, Inertials & Joint Axes** | `690c2db`, `50d4896`, `07c09ee`, `6a9a1ac`, `49ce6d7`, `e6183c6` | `50d4896` depends on `64e6739` (`SetInertiaTensor`) and `690c2db` (`ExpandComponentsWithDescendants`); `07c09ee`, `6a9a1ac`, `49ce6d7`, and `e6183c6` refine inertials and joint axes. |
 | **5. SolidWorks Add-in, PropertyManager, WinForms & WPF Merge UI** | `fbcc844`, `0353472`, `7a6690e`, `a9abefb`, `760b0fb`, `2cca6bd` | UI, PropertyManager lifecycle/layout, TreeNode font disposal safety, lightweight component resolution, and SW26 `DestroyNotify2` event updates. |
-| **6. Dedicated Collision Mesh Selection (`*_collision.STL`)** | `cf67d05`, `1fa8f2c` | Optional per-link Collision Components selector in PropertyManager, `"Use selection geometry for collider"` toggle, separate collision mesh export, and `<collision>` omission when empty (builds on `50d4896` and `7a6690e`). |
+| **6. Dedicated Collision Mesh Selection (`*_collision.STL`)** | `cf67d05`, `1fa8f2c`, `20179fd` | Optional per-link Collision Components selector in PropertyManager, `"Use selection geometry for collider"` toggle, Envelope collider export support, and `<collision>` omission when empty (builds on `50d4896` and `7a6690e`). |
 
 ---
 
@@ -204,4 +204,10 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 - **Files:** `SW2URDF/URDFExport/ExportHelperExtension.cs`, `SW2URDF/UI/AssemblyExportFormExtension.cs`, `SW2URDF/UI/AssemblyExportForm.cs`
 - Estimates and localizes explicitly selected reference axes in `EstimateGlobalJointFromRefGeometry` even if the initial joint type is `fixed`.
 - Populates numeric `Axis X/Y/Z` textboxes in `AssemblyExportForm` whenever a reference axis is selected (computing and localizing from `AxisName` + `CoordinateSystemName` if still zero) and auto-fills `Axis X/Y/Z` when switching a joint's type away from `fixed`.
+
+#### 26. `20179fd` — `fix(export): export Envelope collider components by toggling envelope state with direct-part fallback`
+- **Files:** `SW2URDF/URDFExport/CommonSwOperations.cs`, `SW2URDF/URDFExport/ExportHelper.cs`
+- Adds `includeEnvelopes` option to `ExpandComponentsWithDescendants`, enabled for explicit custom collision exports so simplified collider parts marked as SolidWorks Envelopes (excluded from assembly mass properties and BOM) are not filtered out.
+- Temporarily disables Envelope state via `CompConfigProperties6` around `SaveAs3` and restores it in `finally`, with a direct single-component `ModelDoc2.Extension.SaveAs3` + frame-transform fallback if SolidWorks still emits a 0-triangle STL (e.g. for nested/virtual subassembly envelopes).
+- Logs explicit warnings if no exportable components are found or if an exported STL has 0 triangles (`<= 84` bytes).
 
