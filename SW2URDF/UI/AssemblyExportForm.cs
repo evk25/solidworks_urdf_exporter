@@ -50,6 +50,7 @@ namespace SW2URDF.UI
         private readonly LinkNode BaseNode;
         private Font fontRegular;
         private Font fontBold;
+        private bool isSwitchingPages;
 
         private Panel panelExportSettings;
         private TextBox textBoxUrdfName;
@@ -177,18 +178,28 @@ namespace SW2URDF.UI
                 return;
             }
 
-            previouslySelectedNode = null; // Need to clear this for the link properties page
-
-            while (treeViewJointTree.Nodes.Count > 0)
+            isSwitchingPages = true;
+            try
             {
-                LinkNode node = (LinkNode)treeViewJointTree.Nodes[0];
-                treeViewJointTree.Nodes.Remove(node);
-                BaseNode.Nodes.Add(node);
-            }
-            ChangeAllNodeFont(BaseNode, fontRegular);
+                previouslySelectedNode = null; // Need to clear this for the link properties page
 
-            FillLinkTree();
-            panelLinkProperties.Visible = true;
+                while (treeViewJointTree.Nodes.Count > 0)
+                {
+                    LinkNode node = (LinkNode)treeViewJointTree.Nodes[0];
+                    treeViewJointTree.Nodes.Remove(node);
+                    BaseNode.Nodes.Add(node);
+                }
+                ChangeAllNodeFont(BaseNode, fontRegular);
+
+                FillLinkTree();
+                panelLinkProperties.Visible = true;
+                previouslySelectedNode = null;
+            }
+            finally
+            {
+                isSwitchingPages = false;
+            }
+
             if (treeViewLinkProperties.Nodes.Count > 0)
             {
                 LinkNode initialNode = treeViewLinkProperties.Nodes[0] as LinkNode;
@@ -262,13 +273,22 @@ namespace SW2URDF.UI
             {
                 SaveLinkDataFromPropertyBoxes(previouslySelectedNode.Link);
             }
-            previouslySelectedNode = null;
-            ChangeAllNodeFont(BaseNode, fontRegular);
-            FillJointTree();
-            panelLinkProperties.Visible = false;
-            if (panelExportSettings != null)
+            isSwitchingPages = true;
+            try
             {
-                panelExportSettings.Visible = false;
+                previouslySelectedNode = null;
+                ChangeAllNodeFont(BaseNode, fontRegular);
+                FillJointTree();
+                panelLinkProperties.Visible = false;
+                if (panelExportSettings != null)
+                {
+                    panelExportSettings.Visible = false;
+                }
+                previouslySelectedNode = null;
+            }
+            finally
+            {
+                isSwitchingPages = false;
             }
         }
 
@@ -678,6 +698,10 @@ namespace SW2URDF.UI
 
         private void TreeViewLinkPropertiesAfterSelect(object sender, TreeViewEventArgs e)
         {
+            if (isSwitchingPages)
+            {
+                return;
+            }
             if (previouslySelectedNode?.Link != null)
             {
                 SaveLinkDataFromPropertyBoxes(previouslySelectedNode.Link);
@@ -787,6 +811,10 @@ namespace SW2URDF.UI
 
         private void TreeViewJointtreeAfterSelect(object sender, TreeViewEventArgs e)
         {
+            if (isSwitchingPages)
+            {
+                return;
+            }
             if (previouslySelectedNode != null && !previouslySelectedNode.IsBaseNode &&
                 previouslySelectedNode.Link?.Joint != null)
             {
