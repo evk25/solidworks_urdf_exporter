@@ -957,30 +957,50 @@ namespace SW2URDF.URDFExport
         }
 
         // Checks if an axis to be created should be flipped, so as to favor positive directions of rotation
-        // This prefers that the first non-zero value be positive
+        // around the joint coordinate system's dominant axis (prioritizing +Z for the right-hand rule).
         private bool CheckReverseAxis(Axis axis, string coordSysName)
         {
-            //axis is a double[] {x, y, z}
-            double[] transformedAxis = LocalizeAxis(axis.GetXYZ(), coordSysName);
+            MathTransform coordsysTransform = GetCoordinateSystemTransform(coordSysName);
+            double[] transformedAxis = LocalizeAxisRaw(axis.GetXYZ(), coordsysTransform);
+            return ShouldReverseLocalAxis(transformedAxis);
+        }
 
-            // If x is negative, flip
-            if (transformedAxis[0] < 0)
+        // Checks whether a localized axis vector points in the negative direction of its dominant
+        // coordinate axis (prioritizing Z for the standard URDF right-hand rule around +Z).
+        // SolidWorks Reference Axes have no user-visible orientation arrow, so their raw start->end
+        // direction is arbitrary until oriented relative to the joint's Reference Coordinate System.
+        private static bool ShouldReverseLocalAxis(double[] localAxis)
+        {
+            if (localAxis == null || localAxis.Length < 3)
             {
-                return true;
+                return false;
             }
-            // Else if x is 0 and y is negative, flip
-            else if (Math.Abs(transformedAxis[0]) < 0.00001 && transformedAxis[1] < 0)
+
+            double absX = Math.Abs(localAxis[0]);
+            double absY = Math.Abs(localAxis[1]);
+            double absZ = Math.Abs(localAxis[2]);
+
+            if (absZ >= absX && absZ >= absY)
             {
-                return true;
+                return localAxis[2] < 0;
             }
-            // Else if x and y are 0 and z is negative, flip
-            else if (Math.Abs(transformedAxis[0]) < 0.00001 &&
-                     Math.Abs(transformedAxis[1]) < 0.00001 &&
-                     transformedAxis[2] < 0)
+            if (absY >= absX)
             {
-                return true;
+                return localAxis[1] < 0;
             }
-            return false;
+            return localAxis[0] < 0;
+        }
+
+        private static double[] OrientAxisPositive(double[] localAxis)
+        {
+            if (ShouldReverseLocalAxis(localAxis))
+            {
+                for (int i = 0; i < localAxis.Length; i++)
+                {
+                    localAxis[i] = (localAxis[i] == 0.0) ? 0.0 : -localAxis[i];
+                }
+            }
+            return localAxis;
         }
 
         //Calculates the free degree of freedom (if exists), and then determines the location of the joint,
@@ -1382,17 +1402,28 @@ namespace SW2URDF.URDFExport
             return LocalizeAxis(Axis, coordsysTransform);
         }
 
-        // This is called by the above method and the getRefAxis method
+        // Localizes the axis into the joint coordinate system and orients it along the positive
+        // dominant coordinate axis (+Z right-hand rule when aligned with Z).
         private static double[] LocalizeAxis(double[] Axis, MathTransform coordsysTransform)
         {
+            return OrientAxisPositive(LocalizeAxisRaw(Axis, coordsysTransform));
+        }
+
+        private static double[] LocalizeAxisRaw(double[] Axis, MathTransform coordsysTransform)
+        {
+            if (Axis == null || Axis.Length < 3)
+            {
+                return Axis;
+            }
+            double[] result = new double[] { Axis[0], Axis[1], Axis[2] };
             if (coordsysTransform != null)
             {
-                Vector<double> vec = new DenseVector(new double[] { Axis[0], Axis[1], Axis[2], 0 });
+                Vector<double> vec = new DenseVector(new double[] { result[0], result[1], result[2], 0 });
                 Matrix<double> transform = MathOps.GetTransformation(coordsysTransform);
                 vec = transform.Inverse() * vec;
-                Axis[0] = vec[0]; Axis[1] = vec[1]; Axis[2] = vec[2];
+                result[0] = vec[0]; result[1] = vec[1]; result[2] = vec[2];
             }
-            return MathOps.Threshold(Axis, 0.00001);
+            return MathOps.Threshold(result, 0.00001);
         }
 
         private static double[] GlobalAxis(double[] axis, Matrix<double> transform)
