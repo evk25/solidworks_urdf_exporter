@@ -67,9 +67,9 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 | **1. SDK-Style `.NET 4.8` Build & Packaging** | `0b54303`, `658c9d4`, `c2c13da` | Independent build/installer modernization (`dotnet build` support, SW26 `api\redist` interops). |
 | **2. Core Math, Utilities & Legacy Loading** | `b783d4a`, `71fb294` | Independent fixes to `MathOPS`, `Logger`, `Version`, and `SerialNode`. |
 | **3. URDF Model, XML/ROS Writers, CSV & Package Generation** | `64e6739`, `2ed4e5d`, `8b32adf`, `0e330cc`, `357af42`, `9c65884` | `64e6739` introduces `Inertia.SetInertiaTensor` (used by `50d4896`). |
-| **4. Export Pipeline, Sub-Assembly STLs, Inertials & Joint Axes** | `690c2db`, `50d4896`, `07c09ee`, `6a9a1ac`, `49ce6d7` | `50d4896` depends on `64e6739` (`SetInertiaTensor`) and `690c2db` (`ExpandComponentsWithDescendants`); `07c09ee`, `6a9a1ac`, and `49ce6d7` refine inertials and joint axes. |
-| **5. SolidWorks Add-in, PropertyManager, WinForms & WPF Merge UI** | `fbcc844`, `0353472`, `7a6690e`, `a9abefb` | UI, PropertyManager lifecycle, lightweight component resolution, and SW26 `DestroyNotify2` event updates. |
-| **6. Dedicated Collision Mesh Selection (`*_collision.STL`)** | `cf67d05` | Optional per-link Collision Components selector in PropertyManager + separate collision mesh export (builds on `50d4896` and `7a6690e`). |
+| **4. Export Pipeline, Sub-Assembly STLs, Inertials & Joint Axes** | `690c2db`, `50d4896`, `07c09ee`, `6a9a1ac`, `49ce6d7`, `e6183c6` | `50d4896` depends on `64e6739` (`SetInertiaTensor`) and `690c2db` (`ExpandComponentsWithDescendants`); `07c09ee`, `6a9a1ac`, `49ce6d7`, and `e6183c6` refine inertials and joint axes. |
+| **5. SolidWorks Add-in, PropertyManager, WinForms & WPF Merge UI** | `fbcc844`, `0353472`, `7a6690e`, `a9abefb`, `760b0fb`, `2cca6bd` | UI, PropertyManager lifecycle/layout, TreeNode font disposal safety, lightweight component resolution, and SW26 `DestroyNotify2` event updates. |
+| **6. Dedicated Collision Mesh Selection (`*_collision.STL`)** | `cf67d05`, `1fa8f2c` | Optional per-link Collision Components selector in PropertyManager, `"Use selection geometry for collider"` toggle, separate collision mesh export, and `<collision>` omission when empty (builds on `50d4896` and `7a6690e`). |
 
 ---
 
@@ -184,4 +184,24 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 - Adds an optional **Collision Components** selection box (`Mark = 2`, secondary highlight color) to the PropertyManager below **Link Components (Visual & Inertial)** (`Mark = 1`).
 - Persists `SWComponentPIDsCollision` on `Link` (backward-compatible with existing saved assembly configurations) and exports `SW Collision Components` in CSV files.
 - Exports dedicated `meshes/<link>_collision.STL` (or `.3dxml`) files when collision components are selected—temporarily showing even CAD-hidden collider parts during export—while falling back to reusing the `<visual>` mesh whenever left empty.
+
+#### 22. `760b0fb` — `fix(ui): detach TreeNode UI references before disposing PropertyManager fonts`
+- **Files:** `SW2URDF/UI/AssemblyExportForm.cs`, `SW2URDF/URDFExport/ExportPropertyManager.cs`, `SW2URDF/URDFExport/ExportPropertyManagerExtension.cs`
+- Clears `NodeFont` and `ContextMenuStrip` recursively on `baseNode` in `ExportPropertyManager.AfterClose()` before disposing `fontRegular`, `fontBold`, and `docMenu`, preventing `System.ArgumentException: Parameter is not valid` (`Font.ToHfont()`) when `AssemblyExportForm` renders the tree.
+- Defensively assigns `AssemblyExportForm`'s own `fontRegular` to `BaseNode` on construction and clears `NodeFont` before disposing fonts in `OnFormClosed`.
+
+#### 23. `1fa8f2c` — `feat(export): add collider geometry toggle and omit empty collision tags`
+- **Files:** `SW2URDF/URDF/Link.cs`, `SW2URDF/URDFExport/CommonSwOperations.cs`, `SW2URDF/URDFExport/ExportHelper.cs`, `SW2URDF/URDFExport/ExportPropertyManager.cs`, `SW2URDF/URDFExport/ExportPropertyManagerExtension.cs`
+- Adds a per-link **"Use selection geometry for collider"** checkbox (default checked) in the PropertyManager, hiding the **Collision Components** selector until unchecked.
+- Persists `UseCustomCollision` on `Link` with backward-compatible deserialization for existing configs that already had `SWComponentPIDsCollision`.
+- When unchecked and the collider selector is left empty, clears `Collision.Geometry.Mesh.Filename` so `<collision>` is omitted from the exported URDF entirely.
+
+#### 24. `2cca6bd` — `ui(export): move Load Configuration and Preview/Export controls below Link Tree`
+- **Files:** `SW2URDF/URDFExport/ExportPropertyManager.cs`
+- Moves **Load Configuration...**, the imported CSV label / recompute checkboxes, and **Preview and Export...** to the bottom of the PropertyManager page below the **Link Tree** control (`PMPage.AddControl2`).
+
+#### 25. `e6183c6` — `fix(export,ui): populate numeric joint Axis X/Y/Z from selected reference axis in Preview`
+- **Files:** `SW2URDF/URDFExport/ExportHelperExtension.cs`, `SW2URDF/UI/AssemblyExportFormExtension.cs`, `SW2URDF/UI/AssemblyExportForm.cs`
+- Estimates and localizes explicitly selected reference axes in `EstimateGlobalJointFromRefGeometry` even if the initial joint type is `fixed`.
+- Populates numeric `Axis X/Y/Z` textboxes in `AssemblyExportForm` whenever a reference axis is selected (computing and localizing from `AxisName` + `CoordinateSystemName` if still zero) and auto-fills `Axis X/Y/Z` when switching a joint's type away from `fixed`.
 
