@@ -545,6 +545,21 @@ namespace SW2URDF.UI
             if (!AutoUpdatingForm)
             {
                 UpdateJointTypeUI(comboBoxJointType.Text);
+                if (comboBoxJointType.Text != "fixed" && Exporter != null &&
+                    AreAxisBoxesEmptyOrZero() &&
+                    !string.IsNullOrWhiteSpace(comboBoxOrigin.Text) &&
+                    !string.IsNullOrWhiteSpace(comboBoxAxis.Text) &&
+                    comboBoxAxis.Text != "None")
+                {
+                    double[] axis = Exporter.EstimateAxis(comboBoxAxis.Text);
+                    axis = Exporter.LocalizeAxis(axis, comboBoxOrigin.Text);
+                    if (axis != null && axis.Length >= 3)
+                    {
+                        textBoxAxisX.Text = axis[0].ToString("G5", URDFAttribute.URDFNumberFormat);
+                        textBoxAxisY.Text = axis[1].ToString("G5", URDFAttribute.URDFNumberFormat);
+                        textBoxAxisZ.Text = axis[2].ToString("G5", URDFAttribute.URDFNumberFormat);
+                    }
+                }
             }
         }
 

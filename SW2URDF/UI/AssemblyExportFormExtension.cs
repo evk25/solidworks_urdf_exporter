@@ -154,8 +154,19 @@ namespace SW2URDF.UI
                                         textBoxJointYaw,
                                         "G5");
 
-                if (joint.Type != "fixed" && joint.Axis != null)
+                bool hasExplicitAxis = !string.IsNullOrWhiteSpace(joint.AxisName) && joint.AxisName != "None";
+                if (joint.Axis != null && (joint.Type != "fixed" || hasExplicitAxis))
                 {
+                    if (IsZeroAxis(joint.Axis.GetXYZ()) && hasExplicitAxis &&
+                        !string.IsNullOrWhiteSpace(joint.CoordinateSystemName) && Exporter != null)
+                    {
+                        double[] estimatedAxis = Exporter.EstimateAxis(joint.AxisName);
+                        estimatedAxis = Exporter.LocalizeAxis(estimatedAxis, joint.CoordinateSystemName);
+                        if (!IsZeroAxis(estimatedAxis))
+                        {
+                            joint.Axis.SetXYZ(estimatedAxis);
+                        }
+                    }
                     joint.Axis.FillBoxes(textBoxAxisX, textBoxAxisY, textBoxAxisZ, "G5");
                 }
 
@@ -251,6 +262,35 @@ namespace SW2URDF.UI
             MimicCheckBox.CheckedChanged += MimicCheckBoxCheckedChanged;
 
             AutoUpdatingForm = false;
+        }
+
+        private static bool IsZeroAxis(double[] axis)
+        {
+            if (axis == null || axis.Length < 3)
+            {
+                return true;
+            }
+            return Math.Abs(axis[0]) < 1e-12 &&
+                   Math.Abs(axis[1]) < 1e-12 &&
+                   Math.Abs(axis[2]) < 1e-12;
+        }
+
+        private bool AreAxisBoxesEmptyOrZero()
+        {
+            if (string.IsNullOrWhiteSpace(textBoxAxisX.Text) &&
+                string.IsNullOrWhiteSpace(textBoxAxisY.Text) &&
+                string.IsNullOrWhiteSpace(textBoxAxisZ.Text))
+            {
+                return true;
+            }
+            bool parsedX = double.TryParse(textBoxAxisX.Text, System.Globalization.NumberStyles.Float, URDFAttribute.URDFNumberFormat, out double x);
+            bool parsedY = double.TryParse(textBoxAxisY.Text, System.Globalization.NumberStyles.Float, URDFAttribute.URDFNumberFormat, out double y);
+            bool parsedZ = double.TryParse(textBoxAxisZ.Text, System.Globalization.NumberStyles.Float, URDFAttribute.URDFNumberFormat, out double z);
+            if (!parsedX || !parsedY || !parsedZ)
+            {
+                return false;
+            }
+            return IsZeroAxis(new double[] { x, y, z });
         }
 
         public static void FillBlank(Control[] boxes)

@@ -1168,7 +1168,10 @@ namespace SW2URDF.URDFExport
             }
             child.Joint.Origin.SetXYZ(MathOps.GetXYZ(GlobalCoordsysTransform));
             child.Joint.Origin.SetRPY(MathOps.GetRPY(GlobalCoordsysTransform));
-            if (child.Joint.Type != "fixed")
+            bool hasExplicitAxis = !string.IsNullOrWhiteSpace(child.Joint.AxisName) &&
+                child.Joint.AxisName != "None" &&
+                child.Joint.AxisName != "Automatically Generate";
+            if (child.Joint.Type != "fixed" || hasExplicitAxis)
             {
                 EstimateAxis(child.Joint);
             }
