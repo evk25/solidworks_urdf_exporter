@@ -183,6 +183,17 @@ namespace SW2URDF.UI
 
             FillLinkTree();
             panelLinkProperties.Visible = true;
+            if (treeViewLinkProperties.Nodes.Count > 0)
+            {
+                LinkNode initialNode = treeViewLinkProperties.Nodes[0] as LinkNode;
+                treeViewLinkProperties.SelectedNode = initialNode;
+                if (initialNode != null && previouslySelectedNode != initialNode)
+                {
+                    initialNode.NodeFont = fontBold;
+                    FillLinkPropertyBoxes(initialNode.Link);
+                    previouslySelectedNode = initialNode;
+                }
+            }
             Focus();
         }
 
@@ -241,10 +252,9 @@ namespace SW2URDF.UI
 
         private void ButtonLinksPreviousClick(object sender, EventArgs e)
         {
-            LinkNode node = treeViewLinkProperties.SelectedNode as LinkNode;
-            if (node?.Link != null)
+            if (previouslySelectedNode?.Link != null)
             {
-                SaveLinkDataFromPropertyBoxes(node.Link);
+                SaveLinkDataFromPropertyBoxes(previouslySelectedNode.Link);
             }
             previouslySelectedNode = null;
             ChangeAllNodeFont(BaseNode, fontRegular);
@@ -266,11 +276,12 @@ namespace SW2URDF.UI
         {
             logger.Info("Completing URDF export");
 
-            // Saving selected node before persisting configuration
-            LinkNode node = treeViewLinkProperties.SelectedNode as LinkNode;
-            if (node?.Link != null)
+            // Saving currently loaded link before persisting configuration.
+            // Use previouslySelectedNode (not SelectedNode) so we never overwrite a link
+            // whose property boxes were never populated by FillLinkPropertyBoxes.
+            if (previouslySelectedNode?.Link != null)
             {
-                SaveLinkDataFromPropertyBoxes(node.Link);
+                SaveLinkDataFromPropertyBoxes(previouslySelectedNode.Link);
             }
             SaveConfigTree(ActiveSWModel, BaseNode, false);
 
