@@ -329,15 +329,21 @@ namespace SW2URDF.URDFExport
 
         private void ComputeInertialProperties(Link link)
         {
-            if (link == null || link.isFixedFrame)
+            if (link == null)
             {
+                return;
+            }
+            if (link.isFixedFrame)
+            {
+                link.Inertial?.Unset();
                 return;
             }
 
             List<Body2> bodies = GetBodies(link.SWComponents);
             if (bodies.Count == 0)
             {
-                logger.Warn("Link " + link.Name + " has no solid bodies; skipping mass property calculation.");
+                logger.Warn("Link " + link.Name + " has no solid bodies; omitting inertial element unless manually specified.");
+                link.Inertial?.Unset();
                 return;
             }
 

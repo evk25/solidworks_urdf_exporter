@@ -12,7 +12,7 @@ namespace SW2URDF.URDF
 
         public double Value
         {
-            get => (double)ValueAttribute.Value;
+            get => ValueAttribute?.Value is double val ? val : 0.0;
             set => ValueAttribute.Value = value;
         }
 
@@ -21,6 +21,14 @@ namespace SW2URDF.URDF
             ValueAttribute = new URDFAttribute("value", true, 0.0);
 
             Attributes.Add(ValueAttribute);
+        }
+
+        public void SetDefaultIfUnset()
+        {
+            if (ValueAttribute.Value == null)
+            {
+                ValueAttribute.Value = 0.0;
+            }
         }
 
         public void FillBoxes(TextBox box, string format)

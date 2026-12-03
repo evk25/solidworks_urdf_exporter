@@ -27,37 +27,37 @@ namespace SW2URDF.URDF
 
         public double Ixx
         {
-            get => (double)IxxAttribute.Value;
+            get => IxxAttribute?.Value is double val ? val : 0.0;
             set => IxxAttribute.Value = value;
         }
 
         public double Ixy
         {
-            get => (double)IxyAttribute.Value;
+            get => IxyAttribute?.Value is double val ? val : 0.0;
             set => IxyAttribute.Value = value;
         }
 
         public double Ixz
         {
-            get => (double)IxzAttribute.Value;
+            get => IxzAttribute?.Value is double val ? val : 0.0;
             set => IxzAttribute.Value = value;
         }
 
         public double Iyy
         {
-            get => (double)IyyAttribute.Value;
+            get => IyyAttribute?.Value is double val ? val : 0.0;
             set => IyyAttribute.Value = value;
         }
 
         public double Iyz
         {
-            get => (double)IyzAttribute.Value;
+            get => IyzAttribute?.Value is double val ? val : 0.0;
             set => IyzAttribute.Value = value;
         }
 
         public double Izz
         {
-            get => (double)IzzAttribute.Value;
+            get => IzzAttribute?.Value is double val ? val : 0.0;
             set => IzzAttribute.Value = value;
         }
 
@@ -104,6 +104,16 @@ namespace SW2URDF.URDF
             Iyy = array[4];
             Iyz = array[5];
             Izz = array[8];
+        }
+
+        public void SetDefaultsIfUnset()
+        {
+            if (IxxAttribute.Value == null) { IxxAttribute.Value = 0.0; }
+            if (IxyAttribute.Value == null) { IxyAttribute.Value = 0.0; }
+            if (IxzAttribute.Value == null) { IxzAttribute.Value = 0.0; }
+            if (IyyAttribute.Value == null) { IyyAttribute.Value = 0.0; }
+            if (IyzAttribute.Value == null) { IyzAttribute.Value = 0.0; }
+            if (IzzAttribute.Value == null) { IzzAttribute.Value = 0.0; }
         }
 
         public void FillBoxes(TextBox boxIxx, TextBox boxIxy, TextBox boxIxz,

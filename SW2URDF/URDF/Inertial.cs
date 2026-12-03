@@ -25,5 +25,14 @@ namespace SW2URDF.URDF
             ChildElements.Add(Mass);
             ChildElements.Add(Inertia);
         }
+
+        public override bool ElementContainsData()
+        {
+            if (Mass == null || Inertia == null)
+            {
+                return false;
+            }
+            return Mass.ElementContainsData() || Inertia.ElementContainsData();
+        }
     }
 }

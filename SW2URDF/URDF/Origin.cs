@@ -32,20 +32,20 @@ namespace SW2URDF.URDF
 
         public double X
         {
-            get => XYZ[0];
-            set => XYZ[0] = value;
+            get => XYZ != null && XYZ.Length > 0 ? XYZ[0] : 0.0;
+            set { if (XYZ == null || XYZ.Length < 3) { XYZ = new double[3]; } XYZ[0] = value; }
         }
 
         public double Y
         {
-            get => XYZ[1];
-            set => XYZ[1] = value;
+            get => XYZ != null && XYZ.Length > 1 ? XYZ[1] : 0.0;
+            set { if (XYZ == null || XYZ.Length < 3) { XYZ = new double[3]; } XYZ[1] = value; }
         }
 
         public double Z
         {
-            get => XYZ[2];
-            set => XYZ[2] = value;
+            get => XYZ != null && XYZ.Length > 2 ? XYZ[2] : 0.0;
+            set { if (XYZ == null || XYZ.Length < 3) { XYZ = new double[3]; } XYZ[2] = value; }
         }
 
         private double[] RPY
@@ -66,20 +66,20 @@ namespace SW2URDF.URDF
 
         public double Roll
         {
-            get => RPY[0];
-            set => RPY[0] = value;
+            get => RPY != null && RPY.Length > 0 ? RPY[0] : 0.0;
+            set { if (RPY == null || RPY.Length < 3) { RPY = new double[3]; } RPY[0] = value; }
         }
 
         public double Pitch
         {
-            get => RPY[1];
-            set => RPY[1] = value;
+            get => RPY != null && RPY.Length > 1 ? RPY[1] : 0.0;
+            set { if (RPY == null || RPY.Length < 3) { RPY = new double[3]; } RPY[1] = value; }
         }
 
         public double Yaw
         {
-            get => RPY[2];
-            set => RPY[2] = value;
+            get => RPY != null && RPY.Length > 2 ? RPY[2] : 0.0;
+            set { if (RPY == null || RPY.Length < 3) { RPY = new double[3]; } RPY[2] = value; }
         }
 
         [DataMember]
@@ -94,6 +94,18 @@ namespace SW2URDF.URDF
 
             Attributes.Add(XYZAttribute);
             Attributes.Add(RPYAttribute);
+        }
+
+        public void SetDefaultsIfUnset()
+        {
+            if (XYZ == null)
+            {
+                XYZ = new double[] { 0, 0, 0 };
+            }
+            if (RPY == null)
+            {
+                RPY = new double[] { 0, 0, 0 };
+            }
         }
 
         public void FillBoxes(TextBox boxX, TextBox boxY, TextBox boxZ, TextBox boxRoll,

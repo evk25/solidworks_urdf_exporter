@@ -266,12 +266,47 @@ namespace SW2URDF.UI
         {
             if (Link != null && !Link.isFixedFrame)
             {
-                Link.Inertial.Origin.Update(textBoxInertialOriginX,
-                                            textBoxInertialOriginY,
-                                            textBoxInertialOriginZ,
-                                            textBoxInertialOriginRoll,
-                                            textBoxInertialOriginPitch,
-                                            textBoxInertialOriginYaw);
+                bool hasAnyInertialInput =
+                    !String.IsNullOrWhiteSpace(textBoxMass.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxIxx.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxIxy.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxIxz.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxIyy.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxIyz.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxIzz.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxInertialOriginX.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxInertialOriginY.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxInertialOriginZ.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxInertialOriginRoll.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxInertialOriginPitch.Text) ||
+                    !String.IsNullOrWhiteSpace(textBoxInertialOriginYaw.Text);
+
+                if (!hasAnyInertialInput)
+                {
+                    Link.Inertial.Unset();
+                }
+                else
+                {
+                    Link.Inertial.Origin.Update(textBoxInertialOriginX,
+                                                textBoxInertialOriginY,
+                                                textBoxInertialOriginZ,
+                                                textBoxInertialOriginRoll,
+                                                textBoxInertialOriginPitch,
+                                                textBoxInertialOriginYaw);
+
+                    Link.Inertial.Mass.Update(textBoxMass);
+
+                    Link.Inertial.Inertia.Update(textBoxIxx,
+                                                 textBoxIxy,
+                                                 textBoxIxz,
+                                                 textBoxIyy,
+                                                 textBoxIyz,
+                                                 textBoxIzz);
+
+                    Link.Inertial.Origin.SetDefaultsIfUnset();
+                    Link.Inertial.Mass.SetDefaultIfUnset();
+                    Link.Inertial.Inertia.SetDefaultsIfUnset();
+                }
 
                 Link.Visual.Origin.Update(textBoxVisualOriginX,
                                           textBoxVisualOriginY,
@@ -279,15 +314,6 @@ namespace SW2URDF.UI
                                           textBoxVisualOriginRoll,
                                           textBoxVisualOriginPitch,
                                           textBoxVisualOriginYaw);
-
-                Link.Inertial.Mass.Update(textBoxMass);
-
-                Link.Inertial.Inertia.Update(textBoxIxx,
-                                             textBoxIxy,
-                                             textBoxIxz,
-                                             textBoxIyy,
-                                             textBoxIyz,
-                                             textBoxIzz);
 
                 Link.Visual.Material.Name = comboBoxMaterials.Text;
                 Link.Visual.Material.Texture.wFilename = textBoxTexture.Text;
