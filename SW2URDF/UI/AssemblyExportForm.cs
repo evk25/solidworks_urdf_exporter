@@ -21,13 +21,13 @@ THE SOFTWARE.
 */
 
 using SolidWorks.Interop.sldworks;
-using SolidWorks.Interop.swconst;
 using SW2URDF.URDF;
 using SW2URDF.URDFExport;
 using SW2URDF.Utilities;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -41,7 +41,6 @@ namespace SW2URDF.UI
 
         public ExportHelper Exporter;
         public bool AutoUpdatingForm;
-        public AttributeDef saveConfigurationAttributeDef;
 
         private readonly SldWorks swApp;
         private readonly ModelDoc2 ActiveSWModel;
@@ -49,19 +48,22 @@ namespace SW2URDF.UI
         private readonly Control[] jointBoxes;
         private readonly Control[] linkBoxes;
         private readonly LinkNode BaseNode;
+        private Font fontRegular;
+        private Font fontBold;
 
         public AssemblyExportForm(SldWorks SwApp, LinkNode node, ExportHelper exporter)
         {
-            Application.ThreadException +=
-                new ThreadExceptionEventHandler(ExceptionHandler);
-            AppDomain.CurrentDomain.UnhandledException +=
-                new UnhandledExceptionEventHandler(UnhandledException);
+            Application.ThreadException += ExceptionHandler;
+            AppDomain.CurrentDomain.UnhandledException += UnhandledException;
             InitializeComponent();
             swApp = SwApp;
             BaseNode = node;
-            ActiveSWModel = swApp.ActiveDoc;
+            ActiveSWModel = swApp?.ActiveDoc;
             Exporter = exporter;
             AutoUpdatingForm = false;
+            fontRegular = new Font(treeViewJointTree.Font, FontStyle.Regular);
+            fontBold = new Font(treeViewJointTree.Font, FontStyle.Bold);
+            comboBoxJointType.SelectedIndexChanged += ComboBoxJointTypeSelectedIndexChanged;
 
             jointBoxes = new Control[] {
                 textBoxJointName, comboBoxAxis, comboBoxJointType,
@@ -106,35 +108,35 @@ namespace SW2URDF.UI
             {
                 textBox.KeyPress += NumericalTextBoxKeyPress;
             }
+        }
 
-            saveConfigurationAttributeDef = SwApp.DefineAttribute(ConfigurationSerialization.UrdfConfigurationSwAttributeName);
-            int Options = 0;
-
-            saveConfigurationAttributeDef.AddParameter(
-                "data", (int)swParamType_e.swParamTypeString, 0, Options);
-            saveConfigurationAttributeDef.AddParameter(
-                "name", (int)swParamType_e.swParamTypeString, 0, Options);
-            saveConfigurationAttributeDef.AddParameter(
-                "date", (int)swParamType_e.swParamTypeString, 0, Options);
-            saveConfigurationAttributeDef.AddParameter(
-                "exporterVersion", (int)swParamType_e.swParamTypeDouble, 1.0, Options);
-            saveConfigurationAttributeDef.Register();
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            Application.ThreadException -= ExceptionHandler;
+            AppDomain.CurrentDomain.UnhandledException -= UnhandledException;
+            comboBoxJointType.SelectedIndexChanged -= ComboBoxJointTypeSelectedIndexChanged;
+            fontRegular?.Dispose();
+            fontRegular = null;
+            fontBold?.Dispose();
+            fontBold = null;
+            base.OnFormClosed(e);
         }
 
         private void ExceptionHandler(object sender, ThreadExceptionEventArgs e)
         {
             logger.Error("Exception encountered in Assembly export form", e.Exception);
             MessageBox.Show("There was a problem with the export form: \n\"" +
-                e.Exception.Message + "\"\nEmail your maintainer with the log file found at " +
+                e.Exception?.Message + "\"\nEmail your maintainer with the log file found at " +
                 Logger.GetFileName());
         }
 
         private void UnhandledException(object sender, UnhandledExceptionEventArgs e)
         {
-            Exception ex = (Exception)e.ExceptionObject;
+            Exception ex = e.ExceptionObject as Exception;
             logger.Error("Unhandled exception in Assembly Export form", ex);
             MessageBox.Show("There was a problem with the export form: \n\"" +
-                ex.Message + "\"\nEmail your maintainer with the log file found at " +
+                (ex?.Message ?? e.ExceptionObject?.ToString()) +
+                "\"\nEmail your maintainer with the log file found at " +
                 Logger.GetFileName());
         }
 
@@ -147,11 +149,10 @@ namespace SW2URDF.UI
 
         private void ButtonJointNextClick(object sender, EventArgs e)
         {
-            if (!(previouslySelectedNode == null || previouslySelectedNode.Link.Joint == null))
+            if (previouslySelectedNode != null && previouslySelectedNode.Link?.Joint != null)
             {
                 SaveJointDataFromPropertyBoxes(previouslySelectedNode.Link.Joint);
             }
-            previouslySelectedNode = null; // Need to clear this for the link properties page
 
             string errors = CheckJointsForErrors();
             if (!string.IsNullOrWhiteSpace(errors))
@@ -162,13 +163,15 @@ namespace SW2URDF.UI
                 return;
             }
 
+            previouslySelectedNode = null; // Need to clear this for the link properties page
+
             while (treeViewJointTree.Nodes.Count > 0)
             {
                 LinkNode node = (LinkNode)treeViewJointTree.Nodes[0];
                 treeViewJointTree.Nodes.Remove(node);
                 BaseNode.Nodes.Add(node);
             }
-            ChangeAllNodeFont(BaseNode, new Font(treeViewJointTree.Font, FontStyle.Regular));
+            ChangeAllNodeFont(BaseNode, fontRegular);
 
             FillLinkTree();
             panelLinkProperties.Visible = true;
@@ -187,21 +190,24 @@ namespace SW2URDF.UI
 
         private StringBuilder CheckJointsForErrors(LinkNode node, StringBuilder builder)
         {
-            if (!node.Link.Joint.AreRequiredFieldsSatisfied())
+            if (node?.Link?.Joint != null && !node.Link.Joint.AreRequiredFieldsSatisfied())
             {
                 builder.Append(node.Link.Joint.Name).Append("\r\n");
             }
 
-            foreach (LinkNode child in node.Nodes)
+            if (node != null)
             {
-                CheckJointsForErrors(child, builder);
+                foreach (LinkNode child in node.Nodes)
+                {
+                    CheckJointsForErrors(child, builder);
+                }
             }
             return builder;
         }
 
         private void Button_Joint_Cancel_Click(object sender, EventArgs e)
         {
-            if (previouslySelectedNode != null)
+            if (previouslySelectedNode?.Link?.Joint != null)
             {
                 SaveJointDataFromPropertyBoxes(previouslySelectedNode.Link.Joint);
             }
@@ -217,7 +223,7 @@ namespace SW2URDF.UI
 
         private void ButtonLinksCancelClick(object sender, EventArgs e)
         {
-            if (previouslySelectedNode != null)
+            if (previouslySelectedNode?.Link != null)
             {
                 SaveLinkDataFromPropertyBoxes(previouslySelectedNode.Link);
             }
@@ -227,13 +233,13 @@ namespace SW2URDF.UI
 
         private void ButtonLinksPreviousClick(object sender, EventArgs e)
         {
-            LinkNode node = (LinkNode)treeViewLinkProperties.SelectedNode;
-            if (node != null)
+            LinkNode node = treeViewLinkProperties.SelectedNode as LinkNode;
+            if (node?.Link != null)
             {
                 SaveLinkDataFromPropertyBoxes(node.Link);
             }
             previouslySelectedNode = null;
-            ChangeAllNodeFont(BaseNode, new Font(treeViewJointTree.Font, FontStyle.Regular));
+            ChangeAllNodeFont(BaseNode, fontRegular);
             FillJointTree();
             panelLinkProperties.Visible = false;
         }
@@ -251,16 +257,20 @@ namespace SW2URDF.UI
         private void FinishExport(bool exportSTL)
         {
             logger.Info("Completing URDF export");
-            SaveConfigTree(ActiveSWModel, BaseNode, false);
 
-            // Saving selected node
-            LinkNode node = (LinkNode)treeViewLinkProperties.SelectedNode;
-            if (node != null)
+            // Saving selected node before persisting configuration
+            LinkNode node = treeViewLinkProperties.SelectedNode as LinkNode;
+            if (node?.Link != null)
             {
                 SaveLinkDataFromPropertyBoxes(node.Link);
             }
+            SaveConfigTree(ActiveSWModel, BaseNode, false);
 
             Exporter.URDFRobot = CreateRobotFromTreeView(treeViewLinkProperties);
+            if (Exporter?.URDFRobot?.BaseLink == null)
+            {
+                return;
+            }
 
             // The UI should prevent these sorts of errors, but just in case
             string errors = CheckLinksForErrors(Exporter.URDFRobot.BaseLink);
@@ -292,28 +302,33 @@ namespace SW2URDF.UI
                 }
             }
 
-            SaveFileDialog saveFileDialog1 = new SaveFileDialog
+            string selectedFileName = null;
+            using (SaveFileDialog saveFileDialog1 = new SaveFileDialog
             {
                 RestoreDirectory = true,
                 InitialDirectory = Exporter.SavePath,
                 FileName = Exporter.PackageName
-            };
-
-            bool saveResult = DialogResult.OK == saveFileDialog1.ShowDialog();
-            saveFileDialog1.Dispose();
-            if (saveResult)
+            })
             {
-                Exporter.SavePath = Path.GetDirectoryName(saveFileDialog1.FileName);
-                Exporter.PackageName = Path.GetFileName(saveFileDialog1.FileName);
+                if (saveFileDialog1.ShowDialog() == DialogResult.OK)
+                {
+                    selectedFileName = saveFileDialog1.FileName;
+                }
+            }
 
-                logger.Info("Saving URDF package to " + saveFileDialog1.FileName);
+            if (!string.IsNullOrEmpty(selectedFileName))
+            {
+                Exporter.SavePath = Path.GetDirectoryName(selectedFileName);
+                Exporter.PackageName = Path.GetFileName(selectedFileName);
+
+                logger.Info("Saving URDF package to " + selectedFileName);
 
                 MeshExportFormat meshFormat;
-                if(radioButtonStl.Checked)
+                if (radioButtonStl.Checked)
                 {
                     meshFormat = MeshExportFormat.STL;
                 }
-                else if(radioButton3dxml.Checked)
+                else if (radioButton3dxml.Checked)
                 {
                     meshFormat = MeshExportFormat.THREEDXML;
                 }
@@ -336,37 +351,50 @@ namespace SW2URDF.UI
 
         private StringBuilder CheckLinkForErrors(Link link, StringBuilder builder)
         {
+            if (link == null)
+            {
+                return builder;
+            }
             if (!link.AreRequiredFieldsSatisfied())
             {
                 builder.Append(link.Name).Append("\r\n");
             }
-            foreach (Link child in link.Children)
+            if (link.Children != null)
             {
-                CheckLinkForErrors(child, builder);
+                foreach (Link child in link.Children)
+                {
+                    CheckLinkForErrors(child, builder);
+                }
             }
             return builder;
         }
 
         private void TreeViewLinkPropertiesAfterSelect(object sender, TreeViewEventArgs e)
         {
-            Font fontRegular = new Font(treeViewJointTree.Font, FontStyle.Regular);
-            Font fontBold = new Font(treeViewJointTree.Font, FontStyle.Bold);
-            if (previouslySelectedNode != null)
+            if (previouslySelectedNode?.Link != null)
             {
                 SaveLinkDataFromPropertyBoxes(previouslySelectedNode.Link);
                 previouslySelectedNode.NodeFont = fontRegular;
             }
-            LinkNode node = (LinkNode)e.Node;
+            if (!(e?.Node is LinkNode node) || node.Link == null)
+            {
+                return;
+            }
             node.NodeFont = fontBold;
             node.Text = node.Text;
-            ActiveSWModel.ClearSelection2(true);
-            SelectionMgr manager = ActiveSWModel.SelectionManager;
-
-            SelectData data = manager.CreateSelectData();
-            data.Mark = -1;
-            foreach (Component2 component in node.Link.SWComponents)
+            if (ActiveSWModel != null)
             {
-                component.Select4(true, data, false);
+                ActiveSWModel.ClearSelection2(true);
+                SelectionMgr manager = ActiveSWModel.SelectionManager;
+                if (manager != null && node.Link.SWComponents != null)
+                {
+                    SelectData data = manager.CreateSelectData();
+                    data.Mark = -1;
+                    foreach (Component2 component in node.Link.SWComponents)
+                    {
+                        component?.Select4(true, data, false);
+                    }
+                }
             }
             FillLinkPropertyBoxes(node.Link);
             treeViewLinkProperties.Focus();
@@ -382,36 +410,67 @@ namespace SW2URDF.UI
         /// <param name="e"></param>
         private void NumericalTextBoxKeyPress(object sender, KeyPressEventArgs e)
         {
-            // In most cases, if we can't parse what they are trying to type, then it's not
-            // valid input.
-            TextBox textBox = (TextBox)sender;
-            string potentialText = textBox.Text + e.KeyChar;
-            bool parseSuccess =
-                double.TryParse(potentialText,
-                    URDFAttribute.URDFNumberStyle,
-                    URDFAttribute.URDFNumberFormat,
-                    out _);
+            if (char.IsControl(e.KeyChar))
+            {
+                return;
+            }
+            if (char.IsWhiteSpace(e.KeyChar) || !(sender is TextBox textBox))
+            {
+                e.Handled = true;
+                return;
+            }
 
-            // If the key pressed is not a digit, +/- sign or the decimal separator than ignore it (e.Handled = true)
-            e.Handled = (!parseSuccess &&
-                         !char.IsControl(e.KeyChar) &&
-                         !char.IsDigit(e.KeyChar) &&
-                         potentialText != "-" &&
-                         potentialText != "+");
+            int selStart = textBox.SelectionStart;
+            int selLen = textBox.SelectionLength;
+            string potentialText = textBox.Text.Substring(0, selStart) +
+                                   e.KeyChar +
+                                   textBox.Text.Substring(selStart + selLen);
+
+            if (potentialText == "" ||
+                potentialText == "-" ||
+                potentialText == "+" ||
+                potentialText == "." ||
+                potentialText == "-." ||
+                potentialText == "+.")
+            {
+                return;
+            }
+
+            if (double.TryParse(potentialText,
+                    NumberStyles.Float,
+                    URDFAttribute.URDFNumberFormat,
+                    out _))
+            {
+                return;
+            }
+
+            if ((potentialText.EndsWith("e", StringComparison.OrdinalIgnoreCase) ||
+                 potentialText.EndsWith("e+", StringComparison.OrdinalIgnoreCase) ||
+                 potentialText.EndsWith("e-", StringComparison.OrdinalIgnoreCase)) &&
+                double.TryParse(potentialText + "0",
+                    NumberStyles.Float,
+                    URDFAttribute.URDFNumberFormat,
+                    out _))
+            {
+                return;
+            }
+
+            e.Handled = true;
         }
 
         #region Link Properties Controls Handlers
 
         private void ButtonTextureBrowseClick(object sender, EventArgs e)
         {
-            OpenFileDialog openFileDialog1 = new OpenFileDialog
+            using (OpenFileDialog openFileDialog1 = new OpenFileDialog
             {
                 RestoreDirectory = true
-            };
-
-            if (openFileDialog1.ShowDialog() == DialogResult.OK)
+            })
             {
-                textBoxTexture.Text = openFileDialog1.FileName;
+                if (openFileDialog1.ShowDialog() == DialogResult.OK)
+                {
+                    textBoxTexture.Text = openFileDialog1.FileName;
+                }
             }
         }
 
@@ -421,9 +480,8 @@ namespace SW2URDF.UI
 
         private void TreeViewJointtreeAfterSelect(object sender, TreeViewEventArgs e)
         {
-            Font fontRegular = new Font(treeViewJointTree.Font, FontStyle.Regular);
-            Font fontBold = new Font(treeViewJointTree.Font, FontStyle.Bold);
-            if (previouslySelectedNode != null && !previouslySelectedNode.IsBaseNode)
+            if (previouslySelectedNode != null && !previouslySelectedNode.IsBaseNode &&
+                previouslySelectedNode.Link?.Joint != null)
             {
                 SaveJointDataFromPropertyBoxes(previouslySelectedNode.Link.Joint);
             }
@@ -431,15 +489,23 @@ namespace SW2URDF.UI
             {
                 previouslySelectedNode.NodeFont = fontRegular;
             }
-            LinkNode node = (LinkNode)e.Node;
-            ActiveSWModel.ClearSelection2(true);
-            SelectionMgr manager = ActiveSWModel.SelectionManager;
-
-            SelectData data = manager.CreateSelectData();
-            data.Mark = -1;
-            foreach (Component2 component in node.Link.SWComponents)
+            if (!(e?.Node is LinkNode node) || node.Link == null)
             {
-                component.Select4(true, data, false);
+                return;
+            }
+            if (ActiveSWModel != null)
+            {
+                ActiveSWModel.ClearSelection2(true);
+                SelectionMgr manager = ActiveSWModel.SelectionManager;
+                if (manager != null && node.Link.SWComponents != null)
+                {
+                    SelectData data = manager.CreateSelectData();
+                    data.Mark = -1;
+                    foreach (Component2 component in node.Link.SWComponents)
+                    {
+                        component?.Select4(true, data, false);
+                    }
+                }
             }
             node.NodeFont = fontBold;
             node.Text = node.Text;
@@ -449,17 +515,28 @@ namespace SW2URDF.UI
 
         private void ComboBoxAxisSelectedIndexChanged(object sender, EventArgs e)
         {
-            if (!AutoUpdatingForm)
+            if (!AutoUpdatingForm && Exporter != null)
             {
                 if (!(String.IsNullOrWhiteSpace(comboBoxOrigin.Text) ||
                     String.IsNullOrWhiteSpace(comboBoxAxis.Text)))
                 {
                     double[] Axis = Exporter.EstimateAxis(comboBoxAxis.Text);
                     Axis = Exporter.LocalizeAxis(Axis, comboBoxOrigin.Text);
-                    textBoxAxisX.Text = Axis[0].ToString("G5");
-                    textBoxAxisY.Text = Axis[1].ToString("G5");
-                    textBoxAxisZ.Text = Axis[2].ToString("G5");
+                    if (Axis != null && Axis.Length >= 3)
+                    {
+                        textBoxAxisX.Text = Axis[0].ToString("G5", URDFAttribute.URDFNumberFormat);
+                        textBoxAxisY.Text = Axis[1].ToString("G5", URDFAttribute.URDFNumberFormat);
+                        textBoxAxisZ.Text = Axis[2].ToString("G5", URDFAttribute.URDFNumberFormat);
+                    }
                 }
+            }
+        }
+
+        private void ComboBoxJointTypeSelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (!AutoUpdatingForm)
+            {
+                UpdateJointTypeUI(comboBoxJointType.Text);
             }
         }
 
@@ -478,8 +555,10 @@ namespace SW2URDF.UI
 
         private void MimicCheckBoxCheckedChanged(object sender, EventArgs e)
         {
-            bool showControls = (sender as CheckBox).Checked;
-            ShowMimicControls(showControls);
+            if (sender is CheckBox checkBox)
+            {
+                ShowMimicControls(checkBox.Checked);
+            }
             textBoxMimicMultiplier.Text = "1.0";
             textBoxMimicOffset.Text = "0.0";
         }

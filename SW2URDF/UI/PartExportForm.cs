@@ -40,35 +40,58 @@ namespace SW2URDF.UI
 
         #region Basic event handelers
 
+        private static bool TryGetDirectoryAndFileName(string pathText, out string directory, out string fileName)
+        {
+            directory = string.Empty;
+            fileName = string.Empty;
+            if (string.IsNullOrWhiteSpace(pathText))
+            {
+                return false;
+            }
+            try
+            {
+                directory = Path.GetDirectoryName(pathText) ?? string.Empty;
+                fileName = Path.GetFileName(pathText) ?? string.Empty;
+                return !string.IsNullOrWhiteSpace(fileName);
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+
         private void ButtonSaveNameBrowseClick(object sender, EventArgs e)
         {
-            SaveFileDialog saveFileDialog1 = new SaveFileDialog
+            TryGetDirectoryAndFileName(textBox_save_as.Text, out string initialDir, out string fileName);
+            using (SaveFileDialog saveFileDialog1 = new SaveFileDialog
             {
                 RestoreDirectory = true,
-                InitialDirectory = Path.GetDirectoryName(textBox_save_as.Text),
-                FileName = Path.GetFileName(textBox_save_as.Text)
-            };
-
-            if (saveFileDialog1.ShowDialog() == DialogResult.OK)
+                InitialDirectory = string.IsNullOrWhiteSpace(initialDir) ? (Exporter?.SavePath ?? string.Empty) : initialDir,
+                FileName = string.IsNullOrWhiteSpace(fileName) ? (Exporter?.PackageName ?? string.Empty) : fileName
+            })
             {
-                textBox_save_as.Text = saveFileDialog1.FileName;
+                if (saveFileDialog1.ShowDialog() == DialogResult.OK)
+                {
+                    textBox_save_as.Text = saveFileDialog1.FileName;
+                }
             }
-            saveFileDialog1.Dispose();
         }
 
         #endregion Basic event handelers
 
         private void ButtonTextureBrowseClick(object sender, EventArgs e)
         {
-            OpenFileDialog openFileDialog1 = new OpenFileDialog
+            TryGetDirectoryAndFileName(textBox_save_as.Text, out string initialDir, out _);
+            using (OpenFileDialog openFileDialog1 = new OpenFileDialog
             {
                 RestoreDirectory = true,
-                InitialDirectory = Path.GetDirectoryName(textBox_save_as.Text)
-            };
-
-            if (openFileDialog1.ShowDialog() == DialogResult.OK)
+                InitialDirectory = string.IsNullOrWhiteSpace(initialDir) ? (Exporter?.SavePath ?? string.Empty) : initialDir
+            })
             {
-                textBox_texture.Text = openFileDialog1.FileName;
+                if (openFileDialog1.ShowDialog() == DialogResult.OK)
+                {
+                    textBox_texture.Text = openFileDialog1.FileName;
+                }
             }
         }
 
@@ -76,8 +99,20 @@ namespace SW2URDF.UI
 
         private void ButtonFinishClick(object sender, EventArgs e)
         {
-            Exporter.PackageName = Path.GetFileName(textBox_save_as.Text);
-            Exporter.SavePath = Path.GetDirectoryName(textBox_save_as.Text);
+            if (Exporter?.URDFRobot?.BaseLink == null)
+            {
+                MessageBox.Show("Unable to export because no valid base link was loaded.");
+                return;
+            }
+
+            if (!TryGetDirectoryAndFileName(textBox_save_as.Text, out string saveDir, out string packageName))
+            {
+                MessageBox.Show("Please specify a valid save directory and package name.");
+                return;
+            }
+
+            Exporter.PackageName = packageName;
+            Exporter.SavePath = saveDir;
             Exporter.URDFRobot.BaseLink.Name = Exporter.PackageName;
 
             Exporter.URDFRobot.BaseLink.Inertial.Origin.Update(textBox_inertial_origin_x,
@@ -132,9 +167,13 @@ namespace SW2URDF.UI
         private void PartExportFormLoad(object sender, EventArgs e)
         {
             Exporter.CreateRobotFromActiveModel();
-            textBox_save_as.Text = Exporter.SavePath + "\\" + Exporter.PackageName;
+            if (Exporter?.URDFRobot?.BaseLink == null)
+            {
+                return;
+            }
+            textBox_save_as.Text = Path.Combine(Exporter.SavePath ?? string.Empty, Exporter.PackageName ?? string.Empty);
 
-            Exporter.URDFRobot.BaseLink.Visual.Origin.FillBoxes(textBox_collision_origin_x,
+            Exporter.URDFRobot.BaseLink.Collision.Origin.FillBoxes(textBox_collision_origin_x,
                                                              textBox_collision_origin_y,
                                                              textBox_collision_origin_z,
                                                              textBox_collision_origin_roll,
@@ -149,6 +188,8 @@ namespace SW2URDF.UI
                                                              textBox_visual_origin_pitch,
                                                              textBox_visual_origin_yaw,
                                                              "G5");
+
+            Exporter.URDFRobot.BaseLink.Visual.Material.FillBoxes(comboBox_materials);
 
             Exporter.URDFRobot.BaseLink.Visual.Material.Color.FillBoxes(domainUpDown_red,
                                                                      domainUpDown_green,

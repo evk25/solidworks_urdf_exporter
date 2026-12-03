@@ -39,7 +39,7 @@ namespace SW2URDF.UI
         public void FillLinkPropertyBoxes(Link Link)
         {
             FillBlank(linkBoxes);
-            if (!Link.isFixedFrame)
+            if (Link != null && !Link.isFixedFrame)
             {
                 //G5: Maximum decimal places to use (not counting exponential notation) is 5
                 Link.Visual.Origin.FillBoxes(textBoxVisualOriginX,
@@ -82,6 +82,55 @@ namespace SW2URDF.UI
             }
         }
 
+        private void UpdateJointTypeUI(string jointType)
+        {
+            // Limits are required for prismatic and revolute joints
+            LimitRequiredLabel.Visible = (jointType == "prismatic" || jointType == "revolute");
+
+            // Axis values are required, except for a fixed joint
+            AxisRequiredLabel.Visible = (jointType != "fixed");
+
+            if (jointType == "revolute" || jointType == "continuous")
+            {
+                labelLowerLimit.Text = "lower (rad)";
+                labelLimitUpper.Text = "upper (rad)";
+                labelEffort.Text = "effort (N-m)";
+                labelVelocity.Text = "velocity (rad/s)";
+                labelFriction.Text = "friction (N-m)";
+                labelDamping.Text = "damping (N-m-s/rad)";
+                labelSoftLower.Text = "soft lower limit (rad)";
+                labelSoftUpper.Text = "soft upper limit (rad)";
+                labelKPosition.Text = "k position";
+                labelKVelocity.Text = "k velocity";
+            }
+            else if (jointType == "prismatic")
+            {
+                labelLowerLimit.Text = "lower (m)";
+                labelLimitUpper.Text = "upper (m)";
+                labelEffort.Text = "effort (N)";
+                labelVelocity.Text = "velocity (m/s)";
+                labelFriction.Text = "friction (N)";
+                labelDamping.Text = "damping (N-s/m)";
+                labelSoftLower.Text = "soft lower limit (m)";
+                labelSoftUpper.Text = "soft upper limit (m)";
+                labelKPosition.Text = "k position";
+                labelKVelocity.Text = "k velocity";
+            }
+            else
+            {
+                labelLowerLimit.Text = "lower";
+                labelLimitUpper.Text = "upper";
+                labelEffort.Text = "effort";
+                labelVelocity.Text = "velocity";
+                labelFriction.Text = "friction";
+                labelDamping.Text = "damping";
+                labelSoftLower.Text = "soft lower limit";
+                labelSoftUpper.Text = "soft upper limit";
+                labelKPosition.Text = "k position";
+                labelKVelocity.Text = "k velocity";
+            }
+        }
+
         //Fills the property boxes on the joint properties page
         public void FillJointPropertyBoxes(Joint joint)
         {
@@ -89,27 +138,23 @@ namespace SW2URDF.UI
             AutoUpdatingForm = true;
             if (joint != null) //For the base_link or if none is selected
             {
-                // Limits are required for prismatic and revolute joints
-                LimitRequiredLabel.Visible = (joint.Type == "prismatic" || joint.Type == "revolute");
-
-                // Axis values are required, except for a fixed joint
-                AxisRequiredLabel.Visible = (joint.Type != "fixed");
+                UpdateJointTypeUI(joint.Type);
 
                 joint.FillBoxes(textBoxJointName, comboBoxJointType);
-                joint.Parent.FillBoxes(labelParent);
-                joint.Child.FillBoxes(labelChild);
+                joint.Parent?.FillBoxes(labelParent);
+                joint.Child?.FillBoxes(labelChild);
 
                 //G5: Maximum decimal places to use (not counting exponential notation) is 5
 
-                joint.Origin.FillBoxes(textBoxJointX,
-                                       textBoxJointY,
-                                       textBoxJointZ,
-                                       textBoxJointRoll,
-                                       textBoxJointPitch,
-                                       textBoxJointYaw,
-                                       "G5");
+                joint.Origin?.FillBoxes(textBoxJointX,
+                                        textBoxJointY,
+                                        textBoxJointZ,
+                                        textBoxJointRoll,
+                                        textBoxJointPitch,
+                                        textBoxJointYaw,
+                                        "G5");
 
-                if (joint.Type != "fixed")
+                if (joint.Type != "fixed" && joint.Axis != null)
                 {
                     joint.Axis.FillBoxes(textBoxAxisX, textBoxAxisY, textBoxAxisZ, "G5");
                 }
@@ -146,83 +191,65 @@ namespace SW2URDF.UI
                                            "G5");
                 }
             }
-
-            if (joint != null && (joint.Type == "revolute" || joint.Type == "continuous"))
-            {
-                labelLowerLimit.Text = "lower (rad)";
-                labelLimitUpper.Text = "upper (rad)";
-                labelEffort.Text = "effort (N-m)";
-                labelVelocity.Text = "velocity (rad/s)";
-                labelFriction.Text = "friction (N-m)";
-                labelDamping.Text = "damping (N-m-s/rad)";
-                labelSoftLower.Text = "soft lower limit (rad)";
-                labelSoftUpper.Text = "soft upper limit (rad)";
-                labelKPosition.Text = "k position";
-                labelKVelocity.Text = "k velocity";
-            }
-            else if (joint != null && joint.Type == "prismatic")
-            {
-                labelLowerLimit.Text = "lower (m)";
-                labelLimitUpper.Text = "upper (m)";
-                labelEffort.Text = "effort (N)";
-                labelVelocity.Text = "velocity (m/s)";
-                labelFriction.Text = "friction (N)";
-                labelDamping.Text = "damping (N-s/m)";
-                labelSoftLower.Text = "soft lower limit (m)";
-                labelSoftUpper.Text = "soft upper limit (m)";
-                labelKPosition.Text = "k position";
-                labelKVelocity.Text = "k velocity";
-            }
             else
             {
-                labelLowerLimit.Text = "lower";
-                labelLimitUpper.Text = "upper";
-                labelEffort.Text = "effort";
-                labelVelocity.Text = "velocity";
-                labelFriction.Text = "friction";
-                labelDamping.Text = "damping";
-                labelSoftLower.Text = "soft lower limit";
-                labelSoftUpper.Text = "soft upper limit";
-                labelKPosition.Text = "k position";
-                labelKVelocity.Text = "k velocity";
+                UpdateJointTypeUI("");
             }
+
             comboBoxOrigin.Items.Clear();
             List<string> originNames = Exporter.GetRefCoordinateSystems();
             comboBoxOrigin.Items.AddRange(originNames.ToArray());
             comboBoxAxis.Items.Clear();
             List<string> axesNames = Exporter.GetRefAxes();
             comboBoxAxis.Items.AddRange(axesNames.ToArray());
-            comboBoxOrigin.SelectedIndex =
-                comboBoxOrigin.FindStringExact(joint.CoordinateSystemName);
-
-            // Updating Mimic Element Fields
-            List<string> jointNames = Exporter.GetJointNames();
 
             // We'll be setting this automatically, so unsubscribe callback
             MimicCheckBox.CheckedChanged -= MimicCheckBoxCheckedChanged;
 
             MimicJointComboBox.Items.Clear();
-            MimicJointComboBox.Items.AddRange(jointNames.ToArray());
-            if (joint.Mimic != null && joint.Mimic.AreRequiredFieldsSatisfied())
+            List<string> jointNames = Exporter.GetJointNames();
+            if (joint != null)
             {
-                ShowMimicControls(true);
-                MimicCheckBox.Checked = true;
-                MimicJointComboBox.SelectedIndex =
-                    MimicJointComboBox.FindStringExact(joint.Mimic.JointName);
-                joint.Mimic.FillBoxes(textBoxMimicMultiplier, textBoxMimicOffset);
+                jointNames.RemoveAll(name => name == joint.Name);
+            }
+            MimicJointComboBox.Items.AddRange(jointNames.ToArray());
+
+            if (joint != null)
+            {
+                comboBoxOrigin.SelectedIndex =
+                    comboBoxOrigin.FindStringExact(joint.CoordinateSystemName);
+
+                // Updating Mimic Element Fields
+                if (joint.Mimic != null && joint.Mimic.AreRequiredFieldsSatisfied())
+                {
+                    ShowMimicControls(true);
+                    MimicCheckBox.Checked = true;
+                    MimicJointComboBox.SelectedIndex =
+                        MimicJointComboBox.FindStringExact(joint.Mimic.JointName);
+                    joint.Mimic.FillBoxes(textBoxMimicMultiplier, textBoxMimicOffset);
+                }
+                else
+                {
+                    ShowMimicControls(false);
+                    MimicCheckBox.Checked = false;
+                }
+
+                if (!String.IsNullOrWhiteSpace(joint.AxisName))
+                {
+                    comboBoxAxis.SelectedIndex = comboBoxAxis.FindStringExact(joint.AxisName);
+                }
             }
             else
             {
+                comboBoxOrigin.SelectedIndex = -1;
+                comboBoxAxis.SelectedIndex = -1;
                 ShowMimicControls(false);
                 MimicCheckBox.Checked = false;
             }
+
             // Resubscribe to callback
             MimicCheckBox.CheckedChanged += MimicCheckBoxCheckedChanged;
 
-            if (!String.IsNullOrWhiteSpace(joint.AxisName))
-            {
-                comboBoxAxis.SelectedIndex = comboBoxAxis.FindStringExact(joint.AxisName);
-            }
             AutoUpdatingForm = false;
         }
 
@@ -237,7 +264,7 @@ namespace SW2URDF.UI
         //Converts the text boxes back into values for the link
         public void SaveLinkDataFromPropertyBoxes(Link Link)
         {
-            if (!Link.isFixedFrame)
+            if (Link != null && !Link.isFixedFrame)
             {
                 Link.Inertial.Origin.Update(textBoxInertialOriginX,
                                             textBoxInertialOriginY,
@@ -277,75 +304,107 @@ namespace SW2URDF.UI
         //Saves data from text boxes back into a joint
         public void SaveJointDataFromPropertyBoxes(Joint Joint)
         {
+            if (Joint == null)
+            {
+                return;
+            }
+
             Joint.Update(textBoxJointName, comboBoxJointType);
 
-            Joint.Parent.Update(labelParent);
-            Joint.Child.Update(labelChild);
+            Joint.Parent?.Update(labelParent);
+            Joint.Child?.Update(labelChild);
 
             Joint.CoordinateSystemName = comboBoxOrigin.Text;
             Joint.AxisName = comboBoxAxis.Text;
 
-            Joint.Origin.Update(textBoxJointX,
-                                textBoxJointY,
-                                textBoxJointZ,
-                                textBoxJointRoll,
-                                textBoxJointPitch,
-                                textBoxJointYaw);
+            Joint.Origin?.Update(textBoxJointX,
+                                 textBoxJointY,
+                                 textBoxJointZ,
+                                 textBoxJointRoll,
+                                 textBoxJointPitch,
+                                 textBoxJointYaw);
 
-            Joint.Axis.Update(textBoxAxisX,
-                              textBoxAxisY,
-                              textBoxAxisZ);
+            Joint.Axis?.Update(textBoxAxisX,
+                               textBoxAxisY,
+                               textBoxAxisZ);
 
-            Joint.Limit.SetRequired(Joint.Type == "revolute" || Joint.Type == "prismatic");
-            Joint.Limit.SetValues(textBoxLimitLower,
-                                  textBoxLimitUpper,
-                                  textBoxLimitEffort,
-                                  textBoxLimitVelocity);
-
-            if (String.IsNullOrWhiteSpace(textBoxCalibrationRising.Text) &&
-                String.IsNullOrWhiteSpace(textBoxCalibrationFalling.Text))
+            if (Joint.Limit != null)
             {
-                Joint.Calibration.Unset();
-            }
-            else
-            {
-                Joint.Calibration.SetValues(textBoxCalibrationRising,
-                                         textBoxCalibrationFalling);
-            }
-
-            if (String.IsNullOrWhiteSpace(textBoxFriction.Text) &&
-                String.IsNullOrWhiteSpace(textBoxDamping.Text))
-            {
-                Joint.Dynamics.Unset();
-            }
-            else
-            {
-                Joint.Dynamics.SetValues(textBoxDamping,
-                                      textBoxFriction);
+                bool limitRequired = Joint.Type == "revolute" || Joint.Type == "prismatic";
+                Joint.Limit.SetRequired(limitRequired);
+                if (!limitRequired &&
+                    String.IsNullOrWhiteSpace(textBoxLimitLower.Text) &&
+                    String.IsNullOrWhiteSpace(textBoxLimitUpper.Text) &&
+                    String.IsNullOrWhiteSpace(textBoxLimitEffort.Text) &&
+                    String.IsNullOrWhiteSpace(textBoxLimitVelocity.Text))
+                {
+                    Joint.Limit.Unset();
+                }
+                else
+                {
+                    Joint.Limit.SetValues(textBoxLimitLower,
+                                          textBoxLimitUpper,
+                                          textBoxLimitEffort,
+                                          textBoxLimitVelocity);
+                }
             }
 
-            if (String.IsNullOrWhiteSpace(textBoxSoftLower.Text) &&
-                String.IsNullOrWhiteSpace(textBoxSoftUpper.Text) &&
-                String.IsNullOrWhiteSpace(textBoxKPosition.Text) &&
-                String.IsNullOrWhiteSpace(textBoxKVelocity.Text))
+            if (Joint.Calibration != null)
             {
-                Joint.Safety.Unset();
-            }
-            else
-            {
-                Joint.Safety.SetValues(textBoxSoftLower,
-                                    textBoxSoftUpper,
-                                    textBoxKPosition,
-                                    textBoxKVelocity);
+                if (String.IsNullOrWhiteSpace(textBoxCalibrationRising.Text) &&
+                    String.IsNullOrWhiteSpace(textBoxCalibrationFalling.Text))
+                {
+                    Joint.Calibration.Unset();
+                }
+                else
+                {
+                    Joint.Calibration.SetValues(textBoxCalibrationRising,
+                                                textBoxCalibrationFalling);
+                }
             }
 
-            if (MimicCheckBox.Checked)
+            if (Joint.Dynamics != null)
             {
-                Joint.Mimic.Update(MimicJointComboBox.Text, textBoxMimicMultiplier.Text, textBoxMimicOffset.Text);
+                if (String.IsNullOrWhiteSpace(textBoxFriction.Text) &&
+                    String.IsNullOrWhiteSpace(textBoxDamping.Text))
+                {
+                    Joint.Dynamics.Unset();
+                }
+                else
+                {
+                    Joint.Dynamics.SetValues(textBoxDamping,
+                                             textBoxFriction);
+                }
             }
-            else
+
+            if (Joint.Safety != null)
             {
-                Joint.Mimic.Clear();
+                if (String.IsNullOrWhiteSpace(textBoxSoftLower.Text) &&
+                    String.IsNullOrWhiteSpace(textBoxSoftUpper.Text) &&
+                    String.IsNullOrWhiteSpace(textBoxKPosition.Text) &&
+                    String.IsNullOrWhiteSpace(textBoxKVelocity.Text))
+                {
+                    Joint.Safety.Unset();
+                }
+                else
+                {
+                    Joint.Safety.SetValues(textBoxSoftLower,
+                                           textBoxSoftUpper,
+                                           textBoxKPosition,
+                                           textBoxKVelocity);
+                }
+            }
+
+            if (Joint.Mimic != null)
+            {
+                if (MimicCheckBox.Checked)
+                {
+                    Joint.Mimic.Update(MimicJointComboBox.Text, textBoxMimicMultiplier.Text, textBoxMimicOffset.Text);
+                }
+                else
+                {
+                    Joint.Mimic.Clear();
+                }
             }
         }
 
@@ -374,9 +433,13 @@ namespace SW2URDF.UI
 
         public void UpdateNodeText(LinkNode node, bool useJointName)
         {
+            if (node == null || node.Link == null)
+            {
+                return;
+            }
             if (useJointName)
             {
-                node.Text = node.Link.Joint.Name;
+                node.Text = node.Link.Joint?.Name ?? "";
             }
             else
             {
@@ -399,7 +462,11 @@ namespace SW2URDF.UI
         //Converts a TreeView back into a robot
         public Robot CreateRobotFromTreeView(TreeView tree)
         {
-            Robot Robot = Exporter.URDFRobot;
+            Robot Robot = Exporter?.URDFRobot;
+            if (Robot == null || tree == null || tree.Nodes.Count == 0)
+            {
+                return Robot;
+            }
             Link baseLink = CreateLinkFromLinkNode((LinkNode)tree.Nodes[0]);
             Robot.SetBaseLink(baseLink);
             Robot.Name = Exporter.URDFRobot.Name;
@@ -448,6 +515,10 @@ namespace SW2URDF.UI
 
         public void ChangeAllNodeFont(LinkNode node, Font font)
         {
+            if (node == null)
+            {
+                return;
+            }
             node.NodeFont = font;
             foreach (LinkNode child in node.Nodes)
             {
