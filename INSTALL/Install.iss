@@ -8,7 +8,7 @@
 
 #define MainBinaryName  "SW2URDF.dll"
 #define SetupBaseName   "sw2urdfSetup_"
-#define DllLocation     AddBackslash(SourcePath + "..\SW2URDF\bin\x64\Debug") + MainBinaryName
+#define DllLocation     AddBackslash(SourcePath + "..\SW2URDF\bin\x64\Release") + MainBinaryName
 #define BuildVersion    GetFileVersion(DllLocation)
 #define CommitVersion   GetFileProductVersion(DllLocation)
 #define AVF1            Copy(BuildVersion, 1, Pos(".", BuildVersion) - 1) + "_" + Copy(BuildVersion, Pos(".", BuildVersion) + 1)
@@ -34,7 +34,7 @@ CreateAppDir=yes
 OutputBaseFilename=sw2urdfSetup
 ;OutputBaseFilename={#SetupBaseName + AppVersionFile}
 Compression=lzma                                                        
-DefaultDirName="C:\Program Files\SolidWorks Corp\SolidWorks\URDFExporter"
+DefaultDirName="{commonpf64}\SW2URDF"
 SolidCompression=no
 PrivilegesRequired=admin
 OutputDir=..\..\INSTALL\OUTPUT
@@ -46,19 +46,19 @@ ArchitecturesInstallIn64BitMode=x64
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: x64\Debug\*;  DestDir: {app}; Flags: ignoreversion; Check: IsWin64;
+Source: x64\Release\*;  DestDir: {app}; Flags: ignoreversion recursesubdirs createallsubdirs; Check: IsWin64;
 ;Source: x86\Debug\*;  DestDir: {app}; Flags: regserver ignoreversion; Check: not IsWin64
 
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files
 
 [Run]                                                        
-Filename: "{reg:HKLM64\SOFTWARE\Microsoft\.NETFramework,InstallRoot}\v4.0.30319\RegAsm.exe"; Parameters: """{app}\SW2URDF.dll"" ""/codebase"""; StatusMsg: Registering controls ...; Check: IsWin64; Languages:
+Filename: "{dotnet4064}\RegAsm.exe"; Parameters: """{app}\SW2URDF.dll"" ""/codebase"""; StatusMsg: Registering controls ...; Flags: runhidden; Check: IsWin64; Languages:
 
 
 [Registry]
-Root: HKLM64; Subkey: "SOFTWARE\SolidWorks\Addins\65c9fc17-6a74-45a3-8f84-55185900275d";        ValueType: none; ValueName: ""; Flags: dontcreatekey deletekey uninsdeletevalue; Check: IsWin64
-Root: HKCU64; Subkey: "Software\SolidWorks\AddInsStartup\65c9fc17-6a74-45a3-8f84-55185900275d"; ValueType: none; ValueName: ""; Flags: dontcreatekey deletekey uninsdeletevalue; Check: IsWin64
+Root: HKLM64; Subkey: "SOFTWARE\SolidWorks\Addins\{{65c9fc17-6a74-45a3-8f84-55185900275d}";        ValueType: none; ValueName: ""; Flags: dontcreatekey deletekey uninsdeletekey; Check: IsWin64
+Root: HKCU64; Subkey: "Software\SolidWorks\AddInsStartup\{{65c9fc17-6a74-45a3-8f84-55185900275d}"; ValueType: none; ValueName: ""; Flags: dontcreatekey deletekey uninsdeletekey; Check: IsWin64
 
 [UninstallRun]
 
-Filename: "{reg:HKLM64\SOFTWARE\Microsoft\.NETFramework,InstallRoot}\v4.0.30319\RegAsm.exe"; Parameters:  """{app}\SW2URDF.dll"" ""/unregister"""; StatusMsg: Unregistering controls ...; Check: IsWin64; Languages:
+Filename: "{dotnet4064}\RegAsm.exe"; Parameters:  """{app}\SW2URDF.dll"" ""/unregister"""; StatusMsg: Unregistering controls ...; Flags: runhidden; Check: IsWin64; Languages:
