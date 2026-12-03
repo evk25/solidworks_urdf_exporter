@@ -47,6 +47,15 @@ namespace SW2URDF.URDF
         [DataMember]
         public bool isFixedFrame;
 
+        [DataMember(EmitDefaultValue = false)]
+        public bool UseCustomCollision;
+
+        public bool UseSelectionForCollision
+        {
+            get => !UseCustomCollision;
+            set => UseCustomCollision = !value;
+        }
+
         public Component2 SWMainComponent;
 
         public List<Component2> SWComponents;
@@ -78,6 +87,7 @@ namespace SW2URDF.URDF
             Joint = new Joint();
 
             isFixedFrame = false;
+            UseCustomCollision = false;
 
             Attributes.Add(NameAttribute);
             ChildElements.Add(Inertial);
@@ -121,6 +131,7 @@ namespace SW2URDF.URDF
             Joint = new Joint();
 
             isFixedFrame = false;
+            UseCustomCollision = false;
 
             Attributes.Add(NameAttribute);
             ChildElements.Add(Inertial);
@@ -183,6 +194,10 @@ namespace SW2URDF.URDF
             if (SWComponentPIDsCollision == null)
             {
                 SWComponentPIDsCollision = new List<byte[]>();
+            }
+            if (SWComponentPIDsCollision.Count > 0)
+            {
+                UseCustomCollision = true;
             }
         }
 
@@ -268,6 +283,7 @@ namespace SW2URDF.URDF
             STLQualityFine = externalLink.STLQualityFine;
             isIncomplete = externalLink.isIncomplete;
             isFixedFrame = externalLink.isFixedFrame;
+            UseCustomCollision = externalLink.UseCustomCollision;
         }
 
         public string[] GetJointNames(bool includeFixed)

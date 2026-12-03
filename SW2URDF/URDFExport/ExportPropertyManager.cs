@@ -79,6 +79,7 @@ namespace SW2URDF.URDFExport
         private PropertyManagerPageCheckbox PMComputeVisualCollision;
         private PropertyManagerPageCheckbox PMComputeJointKinematics;
         private PropertyManagerPageCheckbox PMComputeJointLimits;
+        private PropertyManagerPageCheckbox PMUseSelectionForCollision;
 
         private PropertyManagerPageLabel PMLabelJointName;
         private PropertyManagerPageLabel PMLabelParentLink;
@@ -125,6 +126,7 @@ namespace SW2URDF.URDFExport
         private const int LabelSelectionID = 36;
         private const int LabelCollisionSelectionID = 37;
         private const int CollisionSelectionID = 38;
+        private const int UseSelectionForCollisionID = 39;
 
         #endregion class variables
 
@@ -1021,22 +1023,32 @@ namespace SW2URDF.URDFExport
             PMSelection.SetSelectionColor(true, (int)swUserPreferenceIntegerValue_e.swSystemColorsSelectedItem1);
             PMSelection.SetSelectionFilters(filterObj);
 
-            //Create the optional collision selection box label
-            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Label;
-            caption = "Collision Components (Optional)";
-            tip = "Optional: select simplified collider components for <collision> mesh export. Leave empty to reuse Link Components.";
+            // Create checkbox to toggle using Link Components for collider vs custom collider selector
+            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Checkbox;
+            caption = "Use selection geometry for collider";
+            tip = "Use the selected Link Components as the <collision> mesh. Uncheck to select custom collider components or leave empty to omit <collision> from the URDF.";
             alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
             options = (int)swAddControlOptions_e.swControlOptions_Visible +
                 (int)swAddControlOptions_e.swControlOptions_Enabled;
+            PMUseSelectionForCollision = (PropertyManagerPageCheckbox)PMGroup.AddControl2(
+                UseSelectionForCollisionID, (short)controlType, caption, (short)alignment, (int)options, tip);
+            PMUseSelectionForCollision.Checked = true;
+
+            //Create the optional collision selection box label (hidden by default when checkbox is checked)
+            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Label;
+            caption = "Collision Components (Optional)";
+            tip = "Select collider components for <collision> mesh export. Leave empty to omit <collision> from the URDF.";
+            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
+            options = 0;
             PMLabelCollisionSelection = (PropertyManagerPageLabel)PMGroup.AddControl2(
                 LabelCollisionSelectionID, (short)controlType, caption, (short)alignment, (int)options, tip);
 
-            //Create optional collision selection box
+            //Create optional collision selection box (hidden by default when checkbox is checked)
             controlType = (int)swPropertyManagerPageControlType_e.swControlType_Selectionbox;
             caption = "Collision Components";
             alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_Indent;
-            options = (int)swAddControlOptions_e.swControlOptions_Visible + (int)swAddControlOptions_e.swControlOptions_Enabled;
-            tip = "Optional: select simplified collider components for <collision> mesh export. Leave empty to reuse Link Components.";
+            options = 0;
+            tip = "Select collider components for <collision> mesh export. Leave empty to omit <collision> from the URDF.";
             PMSelectionCollision = (PropertyManagerPageSelectionbox)PMGroup.AddControl2(
                 CollisionSelectionID, (short)controlType, caption, (short)alignment, (int)options, tip);
 
@@ -1194,8 +1206,17 @@ namespace SW2URDF.URDFExport
         // regularly called anyway
         void IPropertyManagerPage2Handler9.OnCheckboxCheck(int Id, bool Checked)
         {
-            logger.Info("OnCheckboxCheck called. This method no longer throws an Exception. " +
-                " It just silently does nothing. Ok, except for this logging message");
+            try
+            {
+                if (Id == UseSelectionForCollisionID)
+                {
+                    HandleUseSelectionForCollisionChanged(Checked);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error("Exception caught on checkbox check " + Id, ex);
+            }
         }
 
         void IPropertyManagerPage2Handler9.OnComboboxEditChanged(int Id, string Text)

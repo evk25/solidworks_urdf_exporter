@@ -317,9 +317,16 @@ namespace SW2URDF.URDFExport
             }
 
             bool hasVisualComponents = link.SWComponents != null && link.SWComponents.Count > 0;
-            bool hasCollisionComponents = link.SWComponentsCollision != null && link.SWComponentsCollision.Count > 0;
+            bool useCustomCollisionComponents = !link.UseSelectionForCollision &&
+                link.SWComponentsCollision != null && link.SWComponentsCollision.Count > 0;
 
-            if (!link.isFixedFrame && (hasVisualComponents || hasCollisionComponents))
+            // Reset collision filename before export so omitted colliders never keep stale values
+            if (link.Collision?.Geometry?.Mesh != null)
+            {
+                link.Collision.Geometry.Mesh.Filename = null;
+            }
+
+            if (!link.isFixedFrame && (hasVisualComponents || useCustomCollisionComponents))
             {
                 // Copy the texture file (if it was specified) to the textures directory
                 if (hasVisualComponents && !String.IsNullOrWhiteSpace(link.Visual.Material.Texture.wFilename))
@@ -348,7 +355,7 @@ namespace SW2URDF.URDFExport
                 if (hasVisualComponents)
                 {
                     visualMeshSaved = !exportSTL || ((meshFormat == MeshExportFormat.THREEDXML)
-                        ? Save3dxml(link, link.SWComponents, windowsMeshFileName, hiddenComponentNames, adjustVisualOrigin: true, adjustCollisionOrigin: !hasCollisionComponents)
+                        ? Save3dxml(link, link.SWComponents, windowsMeshFileName, hiddenComponentNames, adjustVisualOrigin: true, adjustCollisionOrigin: link.UseSelectionForCollision)
                         : SaveSTL(link, link.SWComponents, windowsMeshFileName, hiddenComponentNames));
                     if (visualMeshSaved)
                     {
@@ -356,7 +363,7 @@ namespace SW2URDF.URDFExport
                     }
                 }
 
-                if (hasCollisionComponents)
+                if (useCustomCollisionComponents)
                 {
                     string collisionMeshFilename = package.MeshesDirectory + linkName + "_collision" + ext;
                     string windowsCollisionMeshFileName = package.WindowsMeshesDirectory + linkName + "_collision" + ext;
@@ -371,7 +378,7 @@ namespace SW2URDF.URDFExport
                         link.Collision.Geometry.Mesh.Filename = collisionMeshFilename;
                     }
                 }
-                else if (visualMeshSaved)
+                else if (link.UseSelectionForCollision && visualMeshSaved)
                 {
                     link.Collision.Geometry.Mesh.Filename = meshFilename;
                 }

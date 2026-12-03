@@ -387,7 +387,7 @@ namespace SW2URDF.URDFExport
                     }
                 }
             }
-            if (node.Link.SWComponentsCollision != null)
+            if (!node.Link.UseSelectionForCollision && node.Link.SWComponentsCollision != null)
             {
                 foreach (Component2 component in node.Link.SWComponentsCollision)
                 {
@@ -468,13 +468,17 @@ namespace SW2URDF.URDFExport
                     previouslySelectedNode.Link.Joint.CoordinateSystemName =
                         PMComboBoxGlobalCoordsys.get_ItemText(-1);
                 }
+                if (PMUseSelectionForCollision != null)
+                {
+                    previouslySelectedNode.Link.UseSelectionForCollision = PMUseSelectionForCollision.Checked;
+                }
                 CommonSwOperations.GetSelectedComponents(
                     ActiveSWModel, previouslySelectedNode.Link.SWComponents, PMSelection.Mark);
                 if (previouslySelectedNode.Link.SWComponentsCollision == null)
                 {
                     previouslySelectedNode.Link.SWComponentsCollision = new List<Component2>();
                 }
-                if (PMSelectionCollision != null)
+                if (PMSelectionCollision != null && !previouslySelectedNode.Link.UseSelectionForCollision)
                 {
                     CommonSwOperations.GetSelectedComponents(
                         ActiveSWModel, previouslySelectedNode.Link.SWComponentsCollision, PMSelectionCollision.Mark);
@@ -521,10 +525,17 @@ namespace SW2URDF.URDFExport
             PMTextBoxLinkName.Text = node.Link.Name;
             PMNumberBoxChildCount.Value = node.Nodes.Count;
 
+            bool useSelectionForCollision = node.Link.UseSelectionForCollision;
+            if (PMUseSelectionForCollision != null)
+            {
+                PMUseSelectionForCollision.Checked = useSelectionForCollision;
+            }
+            UpdateCollisionSelectionVisibility(useSelectionForCollision);
+
             //Selecting the associated link and optional collision components
             CommonSwOperations.SelectComponents(ActiveSWModel, node.Link.SWComponents, true, PMSelection.Mark);
-            if (PMSelectionCollision != null && node.Link.SWComponentsCollision != null &&
-                node.Link.SWComponentsCollision.Count > 0)
+            if (!useSelectionForCollision && PMSelectionCollision != null &&
+                node.Link.SWComponentsCollision != null && node.Link.SWComponentsCollision.Count > 0)
             {
                 CommonSwOperations.SelectComponents(
                     ActiveSWModel, node.Link.SWComponentsCollision, false, PMSelectionCollision.Mark);
@@ -576,6 +587,69 @@ namespace SW2URDF.URDFExport
             foreach (LinkNode child in node.Nodes)
             {
                 ClearNodeUiReferences(child);
+            }
+        }
+
+        private void UpdateCollisionSelectionVisibility(bool useSelectionForCollision)
+        {
+            bool showColliderSelector = !useSelectionForCollision;
+            if (PMLabelCollisionSelection != null)
+            {
+                IPropertyManagerPageControl labelControl = (IPropertyManagerPageControl)PMLabelCollisionSelection;
+                labelControl.Visible = showColliderSelector;
+                labelControl.Enabled = showColliderSelector;
+            }
+            if (PMSelectionCollision != null)
+            {
+                IPropertyManagerPageControl selectionControl = (IPropertyManagerPageControl)PMSelectionCollision;
+                selectionControl.Visible = showColliderSelector;
+                selectionControl.Enabled = showColliderSelector;
+            }
+        }
+
+        private void HandleUseSelectionForCollisionChanged(bool useSelectionForCollision)
+        {
+            LinkNode activeNode = (Tree?.SelectedNode as LinkNode) ?? previouslySelectedNode;
+            if (activeNode != null && activeNode.Link != null)
+            {
+                if (ActiveSWModel != null)
+                {
+                    if (PMSelection != null)
+                    {
+                        CommonSwOperations.GetSelectedComponents(
+                            ActiveSWModel, activeNode.Link.SWComponents, PMSelection.Mark);
+                    }
+                    if (useSelectionForCollision && PMSelectionCollision != null)
+                    {
+                        if (activeNode.Link.SWComponentsCollision == null)
+                        {
+                            activeNode.Link.SWComponentsCollision = new List<Component2>();
+                        }
+                        CommonSwOperations.GetSelectedComponents(
+                            ActiveSWModel, activeNode.Link.SWComponentsCollision, PMSelectionCollision.Mark);
+                    }
+                }
+
+                activeNode.Link.UseSelectionForCollision = useSelectionForCollision;
+            }
+
+            UpdateCollisionSelectionVisibility(useSelectionForCollision);
+
+            if (ActiveSWModel != null && activeNode != null && activeNode.Link != null)
+            {
+                if (useSelectionForCollision)
+                {
+                    CommonSwOperations.SelectComponents(
+                        ActiveSWModel, activeNode.Link.SWComponents, true, PMSelection.Mark);
+                    PMSelection?.SetSelectionFocus();
+                }
+                else if (PMSelectionCollision != null &&
+                    activeNode.Link.SWComponentsCollision != null &&
+                    activeNode.Link.SWComponentsCollision.Count > 0)
+                {
+                    CommonSwOperations.SelectComponents(
+                        ActiveSWModel, activeNode.Link.SWComponentsCollision, false, PMSelectionCollision.Mark);
+                }
             }
         }
 

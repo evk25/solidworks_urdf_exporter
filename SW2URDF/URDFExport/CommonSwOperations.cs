@@ -237,7 +237,7 @@ namespace SW2URDF.URDFExport
                     }
                 }
             }
-            if (node.Link.SWComponentsCollision != null)
+            if (!node.Link.UseSelectionForCollision && node.Link.SWComponentsCollision != null)
             {
                 node.Link.SWComponentPIDsCollision = new List<byte[]>();
                 foreach (IComponent2 comp in node.Link.SWComponentsCollision)
@@ -251,6 +251,10 @@ namespace SW2URDF.URDFExport
                         }
                     }
                 }
+            }
+            else
+            {
+                node.Link.SWComponentPIDsCollision = new List<byte[]>();
             }
             foreach (LinkNode child in node.Nodes)
             {
@@ -268,7 +272,9 @@ namespace SW2URDF.URDFExport
                 Link.SWMainComponentPID = PID;
             }
             Link.SWComponentPIDs = SaveSWComponents(model, Link.SWComponents);
-            Link.SWComponentPIDsCollision = SaveSWComponents(model, Link.SWComponentsCollision ?? new List<Component2>());
+            Link.SWComponentPIDsCollision = !Link.UseSelectionForCollision
+                ? SaveSWComponents(model, Link.SWComponentsCollision ?? new List<Component2>())
+                : new List<byte[]>();
 
             foreach (Link Child in Link.Children)
             {
