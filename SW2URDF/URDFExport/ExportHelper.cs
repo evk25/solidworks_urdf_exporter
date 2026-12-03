@@ -316,10 +316,13 @@ namespace SW2URDF.URDFExport
                 ExportFiles(child, package, ref count, exportSTL, meshFormat, hiddenComponentNames);
             }
 
-            if (!link.isFixedFrame && link.SWComponents != null && link.SWComponents.Count > 0)
+            bool hasVisualComponents = link.SWComponents != null && link.SWComponents.Count > 0;
+            bool hasCollisionComponents = link.SWComponentsCollision != null && link.SWComponentsCollision.Count > 0;
+
+            if (!link.isFixedFrame && (hasVisualComponents || hasCollisionComponents))
             {
                 // Copy the texture file (if it was specified) to the textures directory
-                if (!String.IsNullOrWhiteSpace(link.Visual.Material.Texture.wFilename))
+                if (hasVisualComponents && !String.IsNullOrWhiteSpace(link.Visual.Material.Texture.wFilename))
                 {
                     if (File.Exists(link.Visual.Material.Texture.wFilename))
                     {
@@ -337,54 +340,46 @@ namespace SW2URDF.URDFExport
                 {
                     linkName = linkName.Replace(c, '_');
                 }
-                string meshFilename = package.MeshesDirectory + linkName;
-                string windowsMeshFileName = package.WindowsMeshesDirectory + linkName;
-                switch (meshFormat)
+                string ext = (meshFormat == MeshExportFormat.THREEDXML) ? ".3dxml" : ".STL";
+                string meshFilename = package.MeshesDirectory + linkName + ext;
+                string windowsMeshFileName = package.WindowsMeshesDirectory + linkName + ext;
+
+                bool visualMeshSaved = false;
+                if (hasVisualComponents)
                 {
-                    case MeshExportFormat.STL:
-                        meshFilename += ".STL";
-                        windowsMeshFileName += ".STL";
-                        break;
-
-                    case MeshExportFormat.THREEDXML:
-                        meshFilename += ".3dxml";
-                        windowsMeshFileName += ".3dxml";
-                        break;
-
-                    default:
-                        meshFilename += ".STL";
-                        windowsMeshFileName += ".STL";
-                        break;
-                }
-
-                // Export mesh
-                bool meshSaved = !exportSTL;
-                if (exportSTL)
-                {
-                    switch (meshFormat)
+                    visualMeshSaved = !exportSTL || ((meshFormat == MeshExportFormat.THREEDXML)
+                        ? Save3dxml(link, link.SWComponents, windowsMeshFileName, hiddenComponentNames, adjustVisualOrigin: true, adjustCollisionOrigin: !hasCollisionComponents)
+                        : SaveSTL(link, link.SWComponents, windowsMeshFileName, hiddenComponentNames));
+                    if (visualMeshSaved)
                     {
-                        case MeshExportFormat.STL:
-                            meshSaved = SaveSTL(link, windowsMeshFileName, hiddenComponentNames);
-                            break;
-
-                        case MeshExportFormat.THREEDXML:
-                            meshSaved = Save3dxml(link, windowsMeshFileName, hiddenComponentNames);
-                            break;
-
-                        default:
-                            meshSaved = SaveSTL(link, windowsMeshFileName, hiddenComponentNames);
-                            break;
+                        link.Visual.Geometry.Mesh.Filename = meshFilename;
                     }
                 }
-                if (meshSaved)
+
+                if (hasCollisionComponents)
                 {
-                    link.Visual.Geometry.Mesh.Filename = meshFilename;
+                    string collisionMeshFilename = package.MeshesDirectory + linkName + "_collision" + ext;
+                    string windowsCollisionMeshFileName = package.WindowsMeshesDirectory + linkName + "_collision" + ext;
+
+                    // Do not filter out hiddenComponentNames when exporting explicitly selected collision
+                    // components so users can keep simplified collider parts hidden during normal CAD work.
+                    bool collisionMeshSaved = !exportSTL || ((meshFormat == MeshExportFormat.THREEDXML)
+                        ? Save3dxml(link, link.SWComponentsCollision, windowsCollisionMeshFileName, null, adjustVisualOrigin: false, adjustCollisionOrigin: true)
+                        : SaveSTL(link, link.SWComponentsCollision, windowsCollisionMeshFileName, null));
+                    if (collisionMeshSaved)
+                    {
+                        link.Collision.Geometry.Mesh.Filename = collisionMeshFilename;
+                    }
+                }
+                else if (visualMeshSaved)
+                {
                     link.Collision.Geometry.Mesh.Filename = meshFilename;
                 }
             }
         }
 
-        private bool Save3dxml(Link link, string windowsMeshFilename, HashSet<string> hiddenComponentNames = null)
+        private bool Save3dxml(Link link, List<Component2> sourceComponents, string windowsMeshFilename,
+            HashSet<string> hiddenComponentNames = null, bool adjustVisualOrigin = true, bool adjustCollisionOrigin = true)
         {
             int errors = 0;
             int warnings = 0;
@@ -399,9 +394,9 @@ namespace SW2URDF.URDFExport
             logger.Info(link.Name + ": Reference geometry name " + names["component"]);
 
             List<Component2> componentsToShow =
-                CommonSwOperations.ExpandComponentsWithDescendants(link.SWComponents, hiddenComponentNames);
+                CommonSwOperations.ExpandComponentsWithDescendants(sourceComponents, hiddenComponentNames);
             logger.Info(link.Name + ": Showing " + componentsToShow.Count + " components (from " +
-                link.SWComponents.Count + " link components) for mesh export");
+                (sourceComponents?.Count ?? 0) + " link components) for mesh export");
             CommonSwOperations.ShowComponents(ActiveSWModel, componentsToShow);
 
             int saveOptions = (int)swSaveAsOptions_e.swSaveAsOptions_Silent |
@@ -410,7 +405,7 @@ namespace SW2URDF.URDFExport
 
             logger.Info("Saving 3dxml to " + windowsMeshFilename);
 
-            // Adjust only Visual and Collision origins; do not call LocalizeLink on Inertial
+            // Adjust only Visual and/or Collision origins; do not call LocalizeLink on Inertial
             // (assembly links already have Inertial computed in the joint coordinate frame).
             if (!string.IsNullOrEmpty(coordsysName))
             {
@@ -419,17 +414,23 @@ namespace SW2URDF.URDFExport
                 {
                     Matrix<double> globalTransformInverse = MathOps.GetTransformation(coordSysTransform).Inverse();
 
-                    Matrix<double> linkVisualTransform =
-                        MathOps.GetTransformation(link.Visual.Origin.GetXYZ(), link.Visual.Origin.GetRPY());
-                    Matrix<double> localVisualTransform = globalTransformInverse * linkVisualTransform;
-                    link.Visual.Origin.SetXYZ(MathOps.GetXYZ(localVisualTransform));
-                    link.Visual.Origin.SetRPY(MathOps.GetRPY(localVisualTransform));
+                    if (adjustVisualOrigin)
+                    {
+                        Matrix<double> linkVisualTransform =
+                            MathOps.GetTransformation(link.Visual.Origin.GetXYZ(), link.Visual.Origin.GetRPY());
+                        Matrix<double> localVisualTransform = globalTransformInverse * linkVisualTransform;
+                        link.Visual.Origin.SetXYZ(MathOps.GetXYZ(localVisualTransform));
+                        link.Visual.Origin.SetRPY(MathOps.GetRPY(localVisualTransform));
+                    }
 
-                    Matrix<double> linkCollisionTransform =
-                        MathOps.GetTransformation(link.Collision.Origin.GetXYZ(), link.Collision.Origin.GetRPY());
-                    Matrix<double> localCollisionTransform = globalTransformInverse * linkCollisionTransform;
-                    link.Collision.Origin.SetXYZ(MathOps.GetXYZ(localCollisionTransform));
-                    link.Collision.Origin.SetRPY(MathOps.GetRPY(localCollisionTransform));
+                    if (adjustCollisionOrigin)
+                    {
+                        Matrix<double> linkCollisionTransform =
+                            MathOps.GetTransformation(link.Collision.Origin.GetXYZ(), link.Collision.Origin.GetRPY());
+                        Matrix<double> localCollisionTransform = globalTransformInverse * linkCollisionTransform;
+                        link.Collision.Origin.SetXYZ(MathOps.GetXYZ(localCollisionTransform));
+                        link.Collision.Origin.SetRPY(MathOps.GetRPY(localCollisionTransform));
+                    }
                 }
                 else
                 {
@@ -450,7 +451,8 @@ namespace SW2URDF.URDFExport
             return saved && errors == 0;
         }
 
-        private bool SaveSTL(Link link, string windowsMeshFilename, HashSet<string> hiddenComponentNames = null)
+        private bool SaveSTL(Link link, List<Component2> sourceComponents, string windowsMeshFilename,
+            HashSet<string> hiddenComponentNames = null)
         {
             int errors = 0;
             int warnings = 0;
@@ -465,9 +467,9 @@ namespace SW2URDF.URDFExport
             logger.Info(link.Name + ": Reference geometry name " + names["component"]);
 
             List<Component2> componentsToShow =
-                CommonSwOperations.ExpandComponentsWithDescendants(link.SWComponents, hiddenComponentNames);
+                CommonSwOperations.ExpandComponentsWithDescendants(sourceComponents, hiddenComponentNames);
             logger.Info(link.Name + ": Showing " + componentsToShow.Count + " components (from " +
-                link.SWComponents.Count + " link components) for mesh export");
+                (sourceComponents?.Count ?? 0) + " link components) for mesh export");
             CommonSwOperations.ShowComponents(ActiveSWModel, componentsToShow);
 
             bool isSubcomponentCoordSys = !string.IsNullOrEmpty(names["component"]);

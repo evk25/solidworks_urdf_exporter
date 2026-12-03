@@ -387,6 +387,21 @@ namespace SW2URDF.URDFExport
                     }
                 }
             }
+            if (node.Link.SWComponentsCollision != null)
+            {
+                foreach (Component2 component in node.Link.SWComponentsCollision)
+                {
+                    if (component == null)
+                    {
+                        continue;
+                    }
+                    ModelDoc2 doc = component.GetModelDoc2();
+                    if (doc == null)
+                    {
+                        problemComponents.Add(component.Name2);
+                    }
+                }
+            }
 
             foreach (LinkNode child in node.Nodes)
             {
@@ -455,6 +470,15 @@ namespace SW2URDF.URDFExport
                 }
                 CommonSwOperations.GetSelectedComponents(
                     ActiveSWModel, previouslySelectedNode.Link.SWComponents, PMSelection.Mark);
+                if (previouslySelectedNode.Link.SWComponentsCollision == null)
+                {
+                    previouslySelectedNode.Link.SWComponentsCollision = new List<Component2>();
+                }
+                if (PMSelectionCollision != null)
+                {
+                    CommonSwOperations.GetSelectedComponents(
+                        ActiveSWModel, previouslySelectedNode.Link.SWComponentsCollision, PMSelectionCollision.Mark);
+                }
             }
         }
 
@@ -469,6 +493,7 @@ namespace SW2URDF.URDFExport
                 node.Link.Joint.AxisName = "";
                 node.Link.Joint.CoordinateSystemName = "Automatically Generate";
                 node.Link.SWComponents = new List<Component2>();
+                node.Link.SWComponentsCollision = new List<Component2>();
                 node.IsBaseNode = true;
                 node.IsIncomplete = true;
             }
@@ -480,6 +505,7 @@ namespace SW2URDF.URDFExport
                 node.Link.Joint.CoordinateSystemName = "Automatically Generate";
                 node.Link.Joint.Type = "Automatically Detect";
                 node.Link.SWComponents = new List<Component2>();
+                node.Link.SWComponentsCollision = new List<Component2>();
                 node.IsBaseNode = false;
                 node.IsIncomplete = true;
             }
@@ -495,8 +521,14 @@ namespace SW2URDF.URDFExport
             PMTextBoxLinkName.Text = node.Link.Name;
             PMNumberBoxChildCount.Value = node.Nodes.Count;
 
-            //Selecting the associated link components
+            //Selecting the associated link and optional collision components
             CommonSwOperations.SelectComponents(ActiveSWModel, node.Link.SWComponents, true, PMSelection.Mark);
+            if (PMSelectionCollision != null && node.Link.SWComponentsCollision != null &&
+                node.Link.SWComponentsCollision.Count > 0)
+            {
+                CommonSwOperations.SelectComponents(
+                    ActiveSWModel, node.Link.SWComponentsCollision, false, PMSelectionCollision.Mark);
+            }
 
             //Setting joint properties
             bool isChildLink = !node.IsBaseNode && node.Parent != null;

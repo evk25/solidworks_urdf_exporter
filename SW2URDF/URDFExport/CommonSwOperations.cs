@@ -237,6 +237,21 @@ namespace SW2URDF.URDFExport
                     }
                 }
             }
+            if (node.Link.SWComponentsCollision != null)
+            {
+                node.Link.SWComponentPIDsCollision = new List<byte[]>();
+                foreach (IComponent2 comp in node.Link.SWComponentsCollision)
+                {
+                    if (comp != null)
+                    {
+                        byte[] PID = model.Extension.GetPersistReference3(comp);
+                        if (PID != null)
+                        {
+                            node.Link.SWComponentPIDsCollision.Add(PID);
+                        }
+                    }
+                }
+            }
             foreach (LinkNode child in node.Nodes)
             {
                 RetrieveSWComponentPIDs(model, child);
@@ -253,6 +268,7 @@ namespace SW2URDF.URDFExport
                 Link.SWMainComponentPID = PID;
             }
             Link.SWComponentPIDs = SaveSWComponents(model, Link.SWComponents);
+            Link.SWComponentPIDsCollision = SaveSWComponents(model, Link.SWComponentsCollision ?? new List<Component2>());
 
             foreach (Link Child in Link.Children)
             {
@@ -305,6 +321,21 @@ namespace SW2URDF.URDFExport
                 node.Link.SWComponents = new List<Component2>();
             }
             logger.Info("Loaded " + node.Link.SWComponents.Count + " components for link " + node.Link.Name);
+
+            if (node.Link.SWComponentPIDsCollision != null && node.Link.SWComponentPIDsCollision.Count > 0)
+            {
+                node.Link.SWComponentsCollision = LoadSWComponents(model, node.Link.SWComponentPIDsCollision);
+                if (node.Link.SWComponentsCollision.Count != node.Link.SWComponentPIDsCollision.Count)
+                {
+                    problemLinks.Add(node.Link.Name + " (collision)");
+                    logger.Error("Link " + node.Link.Name + " did not fully load all collision components");
+                }
+                logger.Info("Loaded " + node.Link.SWComponentsCollision.Count + " collision components for link " + node.Link.Name);
+            }
+            else
+            {
+                node.Link.SWComponentsCollision = new List<Component2>();
+            }
 
             foreach (LinkNode Child in node.Nodes)
             {

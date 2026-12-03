@@ -48,6 +48,7 @@ namespace SW2URDF.URDFExport.CSV
             {"Link.Visual.Material.name","Material Name"},
             {"Link.Visual.Material.Texture.filename", "Texture Filename"},
             {"Link.SWComponents","SW Components"},
+            {"Link.SWComponentsCollision","SW Collision Components"},
             { "Link.CoordSysName","Coordinate System"},
             { "Link.AxisName","Axis Name"},
             { "Link.Joint.name","Joint Name"},

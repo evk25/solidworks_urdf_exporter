@@ -51,8 +51,13 @@ namespace SW2URDF.URDF
 
         public List<Component2> SWComponents;
 
+        public List<Component2> SWComponentsCollision;
+
         [DataMember]
         public List<byte[]> SWComponentPIDs;
+
+        [DataMember(EmitDefaultValue = false)]
+        public List<byte[]> SWComponentPIDsCollision;
 
         [DataMember]
         public byte[] SWMainComponentPID;
@@ -62,7 +67,9 @@ namespace SW2URDF.URDF
             Parent = null;
             Children = new List<Link>();
             SWComponents = new List<Component2>();
+            SWComponentsCollision = new List<Component2>();
             SWComponentPIDs = new List<byte[]>();
+            SWComponentPIDsCollision = new List<byte[]>();
             NameAttribute = new URDFAttribute("name", true, "");
 
             Inertial = new Inertial();
@@ -103,7 +110,9 @@ namespace SW2URDF.URDF
             Parent = parent;
             Children = new List<Link>();
             SWComponents = new List<Component2>();
+            SWComponentsCollision = new List<Component2>();
             SWComponentPIDs = new List<byte[]>();
+            SWComponentPIDsCollision = new List<byte[]>();
             NameAttribute = new URDFAttribute("name", true, "");
 
             Inertial = new Inertial();
@@ -156,6 +165,27 @@ namespace SW2URDF.URDF
             }
         }
 
+        [OnDeserialized]
+        private void OnDeserialized(StreamingContext context)
+        {
+            if (SWComponents == null)
+            {
+                SWComponents = new List<Component2>();
+            }
+            if (SWComponentPIDs == null)
+            {
+                SWComponentPIDs = new List<byte[]>();
+            }
+            if (SWComponentsCollision == null)
+            {
+                SWComponentsCollision = new List<Component2>();
+            }
+            if (SWComponentPIDsCollision == null)
+            {
+                SWComponentPIDsCollision = new List<byte[]>();
+            }
+        }
+
         public override void AppendToCSVDictionary(List<string> context, OrderedDictionary dictionary)
         {
             string componentNamesStr = "";
@@ -166,8 +196,17 @@ namespace SW2URDF.URDF
                     .Select(component => component.Name2);
                 componentNamesStr = string.Join(";", componentNames);
             }
-            string componentsContext = "Link.SWComponents";
-            dictionary.Add(componentsContext, componentNamesStr);
+            dictionary.Add("Link.SWComponents", componentNamesStr);
+
+            string collisionComponentNamesStr = "";
+            if (SWComponentsCollision != null)
+            {
+                IEnumerable<string> collisionNames = SWComponentsCollision
+                    .Where(component => component != null)
+                    .Select(component => component.Name2);
+                collisionComponentNamesStr = string.Join(";", collisionNames);
+            }
+            dictionary.Add("Link.SWComponentsCollision", collisionComponentNamesStr);
 
             base.AppendToCSVDictionary(context, dictionary);
         }
@@ -203,6 +242,24 @@ namespace SW2URDF.URDF
             else
             {
                 SWComponentPIDs = new List<byte[]>();
+            }
+
+            if (externalLink.SWComponentsCollision != null)
+            {
+                SWComponentsCollision = new List<Component2>(externalLink.SWComponentsCollision);
+            }
+            else
+            {
+                SWComponentsCollision = new List<Component2>();
+            }
+
+            if (externalLink.SWComponentPIDsCollision != null)
+            {
+                SWComponentPIDsCollision = new List<byte[]>(externalLink.SWComponentPIDsCollision);
+            }
+            else
+            {
+                SWComponentPIDsCollision = new List<byte[]>();
             }
 
             SWMainComponent = externalLink.SWMainComponent;

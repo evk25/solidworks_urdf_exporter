@@ -65,6 +65,7 @@ namespace SW2URDF.URDFExport
         private readonly PropertyManagerPage2 PMPage;
         private PropertyManagerPageGroup PMGroup;
         private PropertyManagerPageSelectionbox PMSelection;
+        private PropertyManagerPageSelectionbox PMSelectionCollision;
         private PropertyManagerPageButton PMButtonExport;
         private PropertyManagerPageButton PMButtonLoad;
         private PropertyManagerPageTextbox PMTextBoxLinkName;
@@ -86,6 +87,8 @@ namespace SW2URDF.URDFExport
         private PropertyManagerPageLabel PMLabelJointType;
         private PropertyManagerPageLabel PMLabelGlobalCoordsys;
         private PropertyManagerPageLabel PMLabelCSVFilename;
+        private PropertyManagerPageLabel PMLabelSelection;
+        private PropertyManagerPageLabel PMLabelCollisionSelection;
 
         private PropertyManagerPageWindowFromHandle PMTree;
 
@@ -119,6 +122,9 @@ namespace SW2URDF.URDFExport
         private const int ComboBoxAxesID = 33;
         private const int ComboBoxJointTypeID = 34;
         private const int LabelJointTypeID = 35;
+        private const int LabelSelectionID = 36;
+        private const int LabelCollisionSelectionID = 37;
+        private const int CollisionSelectionID = 38;
 
         #endregion class variables
 
@@ -985,18 +991,20 @@ namespace SW2URDF.URDFExport
 
             //Create the selection box label
             controlType = (int)swPropertyManagerPageControlType_e.swControlType_Label;
-            caption = "Link Components";
-            tip = "Select components associated with this link";
+            caption = "Link Components (Visual & Inertial)";
+            tip = "Select components associated with this link's visual mesh and inertial properties";
             alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
             options = (int)swAddControlOptions_e.swControlOptions_Visible +
                 (int)swAddControlOptions_e.swControlOptions_Enabled;
-            
+            PMLabelSelection = (PropertyManagerPageLabel)PMGroup.AddControl2(
+                LabelSelectionID, (short)controlType, caption, (short)alignment, (int)options, tip);
+
             //Create selection box
             controlType = (int)swPropertyManagerPageControlType_e.swControlType_Selectionbox;
             caption = "Link Components";
             alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_Indent;
             options = (int)swAddControlOptions_e.swControlOptions_Visible + (int)swAddControlOptions_e.swControlOptions_Enabled;
-            tip = "Select components associated with this link";
+            tip = "Select components associated with this link's visual mesh and inertial properties";
             PMSelection = (PropertyManagerPageSelectionbox)PMGroup.AddControl2(
                 SelectionID, (short)controlType, caption, (short)alignment, (int)options, tip);
 
@@ -1008,8 +1016,37 @@ namespace SW2URDF.URDFExport
             PMSelection.AllowSelectInMultipleBoxes = true;
             PMSelection.SingleEntityOnly = false;
             PMSelection.AllowMultipleSelectOfSameEntity = false;
-            PMSelection.Height = 50;
+            PMSelection.Height = 45;
+            PMSelection.Mark = 1;
+            PMSelection.SetSelectionColor(true, (int)swUserPreferenceIntegerValue_e.swSystemColorsSelectedItem1);
             PMSelection.SetSelectionFilters(filterObj);
+
+            //Create the optional collision selection box label
+            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Label;
+            caption = "Collision Components (Optional)";
+            tip = "Optional: select simplified collider components for <collision> mesh export. Leave empty to reuse Link Components.";
+            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
+            options = (int)swAddControlOptions_e.swControlOptions_Visible +
+                (int)swAddControlOptions_e.swControlOptions_Enabled;
+            PMLabelCollisionSelection = (PropertyManagerPageLabel)PMGroup.AddControl2(
+                LabelCollisionSelectionID, (short)controlType, caption, (short)alignment, (int)options, tip);
+
+            //Create optional collision selection box
+            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Selectionbox;
+            caption = "Collision Components";
+            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_Indent;
+            options = (int)swAddControlOptions_e.swControlOptions_Visible + (int)swAddControlOptions_e.swControlOptions_Enabled;
+            tip = "Optional: select simplified collider components for <collision> mesh export. Leave empty to reuse Link Components.";
+            PMSelectionCollision = (PropertyManagerPageSelectionbox)PMGroup.AddControl2(
+                CollisionSelectionID, (short)controlType, caption, (short)alignment, (int)options, tip);
+
+            PMSelectionCollision.AllowSelectInMultipleBoxes = true;
+            PMSelectionCollision.SingleEntityOnly = false;
+            PMSelectionCollision.AllowMultipleSelectOfSameEntity = false;
+            PMSelectionCollision.Height = 35;
+            PMSelectionCollision.Mark = 2;
+            PMSelectionCollision.SetSelectionColor(true, (int)swUserPreferenceIntegerValue_e.swSystemColorsSelectedItem2);
+            PMSelectionCollision.SetSelectionFilters(filterObj);
 
             //Create the number box label
             //Create the link name text box label
