@@ -25,8 +25,8 @@ using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 using SW2URDF.URDF;
 using SW2URDF.Utilities;
+using System;
 using System.Collections.Generic;
-using System.Text;
 using System.Windows.Forms;
 
 namespace SW2URDF.URDFExport
@@ -43,10 +43,7 @@ namespace SW2URDF.URDFExport
             {
                 model.ClearSelection2(true);
             }
-            SelectionMgr manager = model.SelectionManager;
-            SelectData data = manager.CreateSelectData();
-            data.Mark = mark;
-            SelectComponents(model, Link.SWComponents, false);
+            SelectComponents(model, Link.SWComponents, false, mark);
             foreach (Link child in Link.Children)
             {
                 SelectComponents(model, child, false, mark);
@@ -61,12 +58,19 @@ namespace SW2URDF.URDFExport
             {
                 model.ClearSelection2(true);
             }
+            if (components == null)
+            {
+                return;
+            }
             SelectionMgr manager = model.SelectionManager;
             SelectData data = manager.CreateSelectData();
             data.Mark = mark;
             foreach (Component2 component in components)
             {
-                component.Select4(true, data, false);
+                if (component != null)
+                {
+                    component.Select4(true, data, false);
+                }
             }
         }
 
@@ -80,8 +84,8 @@ namespace SW2URDF.URDFExport
             Components.Clear();
             for (int i = 0; i < selectionManager.GetSelectedObjectCount2(Mark); i++)
             {
-                object obj = selectionManager.GetSelectedObject6(i + 1, Mark);
-                Component2 comp = (Component2)obj;
+                Component2 comp = (selectionManager.GetSelectedObject6(i + 1, Mark) as Component2)
+                    ?? (selectionManager.GetSelectedObjectsComponent4(i + 1, Mark) as Component2);
                 if (comp != null)
                 {
                     Components.Add(comp);
@@ -94,10 +98,14 @@ namespace SW2URDF.URDFExport
         public static List<string> FindHiddenComponents(object[] varComp)
         {
             List<string> hiddenComp = new List<string>();
+            if (varComp == null)
+            {
+                return hiddenComp;
+            }
             foreach (object obj in varComp)
             {
-                Component2 comp = (Component2)obj;
-                if (comp.IsHidden(false))
+                Component2 comp = obj as Component2;
+                if (comp != null && comp.IsHidden(false))
                 {
                     hiddenComp.Add(comp.Name2);
                 }
@@ -111,14 +119,70 @@ namespace SW2URDF.URDFExport
             AssemblyDoc assyDoc = (AssemblyDoc)model;
             List<Component2> componentsToShow = new List<Component2>();
             object[] varComps = assyDoc.GetComponents(false);
-            foreach (Component2 comp in varComps)
+            if (varComps == null)
             {
-                if (!hiddenComponents.Contains(comp.Name2))
+                return;
+            }
+            foreach (object obj in varComps)
+            {
+                Component2 comp = obj as Component2;
+                if (comp != null && (hiddenComponents == null || !hiddenComponents.Contains(comp.Name2)))
                 {
                     componentsToShow.Add(comp);
                 }
             }
             ShowComponents(model, componentsToShow);
+        }
+
+        // Expands a list of components (which may include nested sub-assemblies) to also include
+        // all non-suppressed, non-envelope, non-excluded descendant components so that ShowComponent2/HideComponent2
+        // properly displays/hides geometry inside hidden parent sub-assemblies.
+        public static List<Component2> ExpandComponentsWithDescendants(
+            List<Component2> components, HashSet<string> excludedHiddenNames = null)
+        {
+            List<Component2> expanded = new List<Component2>();
+            HashSet<string> seen = new HashSet<string>();
+            ExpandComponentsRecursive(components, excludedHiddenNames, seen, expanded);
+            return expanded;
+        }
+
+        private static void ExpandComponentsRecursive(
+            IEnumerable<Component2> components, HashSet<string> excludedHiddenNames,
+            HashSet<string> seen, List<Component2> expanded)
+        {
+            if (components == null)
+            {
+                return;
+            }
+            foreach (Component2 comp in components)
+            {
+                if (comp == null || comp.IsSuppressed() || comp.IsEnvelope())
+                {
+                    continue;
+                }
+                string name = comp.Name2;
+                if (excludedHiddenNames != null && !string.IsNullOrEmpty(name) && excludedHiddenNames.Contains(name))
+                {
+                    continue;
+                }
+                if (string.IsNullOrEmpty(name) || seen.Add(name))
+                {
+                    expanded.Add(comp);
+                }
+                object[] children = comp.GetChildren() as object[];
+                if (children != null && children.Length > 0)
+                {
+                    List<Component2> childList = new List<Component2>();
+                    foreach (object childObj in children)
+                    {
+                        if (childObj is Component2 child)
+                        {
+                            childList.Add(child);
+                        }
+                    }
+                    ExpandComponentsRecursive(childList, excludedHiddenNames, seen, expanded);
+                }
+            }
         }
 
         //Shows the components in the list. Useful  for exporting STLs
@@ -163,8 +227,14 @@ namespace SW2URDF.URDFExport
                 node.Link.SWComponentPIDs = new List<byte[]>();
                 foreach (IComponent2 comp in node.Link.SWComponents)
                 {
-                    byte[] PID = model.Extension.GetPersistReference3(comp);
-                    node.Link.SWComponentPIDs.Add(PID);
+                    if (comp != null)
+                    {
+                        byte[] PID = model.Extension.GetPersistReference3(comp);
+                        if (PID != null)
+                        {
+                            node.Link.SWComponentPIDs.Add(PID);
+                        }
+                    }
                 }
             }
             foreach (LinkNode child in node.Nodes)
@@ -221,11 +291,18 @@ namespace SW2URDF.URDFExport
             logger.Info("Loading SolidWorks components for " +
                 node.Link.Name + " from " + model.GetPathName());
 
-            node.Link.SWComponents = LoadSWComponents(model, node.Link.SWComponentPIDs);
-            if (node.Link.SWComponents.Count != node.Link.SWComponentPIDs.Count)
+            if (node.Link.SWComponentPIDs != null)
             {
-                problemLinks.Add(node.Link.Name);
-                logger.Error("Link " + node.Link.Name + " did not fully load all components");
+                node.Link.SWComponents = LoadSWComponents(model, node.Link.SWComponentPIDs);
+                if (node.Link.SWComponents.Count != node.Link.SWComponentPIDs.Count)
+                {
+                    problemLinks.Add(node.Link.Name);
+                    logger.Error("Link " + node.Link.Name + " did not fully load all components");
+                }
+            }
+            else
+            {
+                node.Link.SWComponents = new List<Component2>();
             }
             logger.Info("Loaded " + node.Link.SWComponents.Count + " components for link " + node.Link.Name);
 
@@ -239,6 +316,10 @@ namespace SW2URDF.URDFExport
         public static List<Component2> LoadSWComponents(ModelDoc2 model, List<byte[]> PIDs)
         {
             List<Component2> components = new List<Component2>();
+            if (PIDs == null)
+            {
+                return components;
+            }
             foreach (byte[] PID in PIDs)
             {
                 string byteAsString = PIDToString(PID);
@@ -260,16 +341,16 @@ namespace SW2URDF.URDFExport
         // Converts a single PID to a Component2 object
         public static Component2 LoadSWComponent(ModelDoc2 model, byte[] PID)
         {
-            string byteAsString = PIDToString(PID);
             if (PID == null)
             {
-                throw new System.Exception("PID " + byteAsString + " was null. Is the configuration corrupted?");    
+                throw new Exception("PID <null> was null. Is the configuration corrupted?");
             }
+            string byteAsString = PIDToString(PID);
 
             object obj = model.Extension.GetObjectByPersistReference3(PID, out int Errors);
             if (Errors == 0)
             {
-                return (Component2)obj;
+                return obj as Component2;
             }
             switch ((swPersistReferencedObjectStates_e)Errors)
             {
@@ -298,7 +379,11 @@ namespace SW2URDF.URDFExport
 
         public static string PIDToString(byte[] pid)
         {
-            return Encoding.ASCII.GetString(pid);
+            if (pid == null)
+            {
+                return "<null>";
+            }
+            return BitConverter.ToString(pid);
         }
     }
 }
