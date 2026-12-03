@@ -53,3 +53,123 @@ convert-urdf-mesh <URDF_PATH> --output <OUTPUT_URDF_PATH>
 
 1. `AxImp.exe` error - Check the installation of the .Net Tools. If there is no error, install the Windows 10 SDK.
 1. `Resourse.resx` error - Check if `sw2urdf/SW2URDF/Resources.resx` exists and is empty. If empty, delete this file then right click the `SW2URDF` in the Solution Explorer and select `Properties`. Navigate to the Resources tab and click the button to create a new file.
+
+---
+
+## SolidWorks 2026 Modernization & Bugfix Changelog (Commits Above `882169e`)
+
+The commits below sit on top of upstream base commit `882169e` (`resolve SolidWorks interop assemblies via an overridable property (#204)`), organized atomically to simplify cherry-picking into focused upstream PRs.
+
+### Suggested Upstream PR Groupings
+
+| PR Theme | Commits | Notes |
+| :--- | :--- | :--- |
+| **1. SDK-Style `.NET 4.8` Build & Packaging** | `0b54303`, `658c9d4`, `c2c13da` | Independent build/installer modernization (`dotnet build` support, SW26 `api\redist` interops). |
+| **2. Core Math, Utilities & Legacy Loading** | `b783d4a`, `71fb294` | Independent fixes to `MathOPS`, `Logger`, `Version`, and `SerialNode`. |
+| **3. URDF Model, XML/ROS Writers, CSV & Package Generation** | `64e6739`, `2ed4e5d`, `8b32adf`, `0e330cc`, `357af42`, `9c65884` | `64e6739` introduces `Inertia.SetInertiaTensor` (used by `50d4896`). |
+| **4. Export Pipeline, Sub-Assembly STLs, Inertials & Joint Axes** | `690c2db`, `50d4896`, `07c09ee`, `6a9a1ac` | `50d4896` depends on `64e6739` (`SetInertiaTensor`) and `690c2db` (`ExpandComponentsWithDescendants`); `07c09ee` and `6a9a1ac` refine `ExportHelperExtension.cs`. |
+| **5. SolidWorks Add-in, PropertyManager, WinForms & WPF Merge UI** | `fbcc844`, `0353472`, `7a6690e`, `a9abefb` | UI, PropertyManager lifecycle, lightweight component resolution, and SW26 `DestroyNotify2` event updates. |
+
+---
+
+### Commit-by-Commit Breakdown
+
+#### 1. `0b54303` — `build(csproj): migrate SW2URDF and TestRunner to SDK-style net48`
+- **Files:** `SW2URDF/SW2URDF.csproj`, `TestRunner/TestRunner.csproj`, deleted `SW2URDF/packages.config`, deleted `SW2URDF/URDF/ConfigVersion.cs`, deleted `SW2URDF/URDFWriter.cs`
+- Migrates `SW2URDF` to SDK-style `Microsoft.NET.Sdk` with `<PackageReference>` and `Microsoft.NETFramework.ReferenceAssemblies.net48`, targeting `net48` (`x64`) so the solution builds cleanly via `dotnet build` without legacy Visual Studio workloads.
+- Resolves SolidWorks interop DLLs from `$(SolidWorksDir)\api\redist` (used in SolidWorks 2026) with fallback to `$(SolidWorksDir)`, keeping `EmbedInteropTypes=True`.
+- Makes post-build `RegAsm.exe` registration opt-in (`-p:RegisterAddin=true`) and removes dead unreferenced files (`URDFWriter.cs`, `URDF/ConfigVersion.cs`) that conflicted with SDK-style source globbing.
+
+#### 2. `658c9d4` — `build(scripts): make UpdateVersionInfo.ps1 resilient to missing git`
+- **Files:** `scripts/UpdateVersionInfo.ps1`
+- Requires `-filename`, ensures parent output directories exist, falls back to `C:\Program Files\Git\cmd\git.exe` or `"unknown"` when `git` is not on `PATH`, and writes `VersionInfo.cs` as UTF-8.
+
+#### 3. `c2c13da` — `build(install): update Inno Setup installer for Release builds and add deploy script`
+- **Files:** `INSTALL/Install.iss`, added `scripts/Install-SW2URDF.ps1`
+- Fixes `Install.iss` to package `x64\Release\*` recursively into `{commonpf64}\SW2URDF`, invoke `{dotnet4064}\RegAsm.exe` hidden, and properly escape registry GUID braces (`{{`).
+- Adds `scripts/Install-SW2URDF.ps1` for local Administrator deployment and 64-bit `RegAsm.exe /codebase` registration.
+
+#### 4. `b783d4a` — `fix(math): harden MathOPS geometry, transform, and norm calculations`
+- **Files:** `SW2URDF/Utilities/MathOPS.cs`
+- Evaluates projections from all 8 bounding-box corners in `ClosestPointOnLineWithinBox` and guards `ClosestPointOnLineToPoint` against zero-length direction vectors.
+- Clamps `Math.Asin` input and widens gimbal-lock tolerance in `GetRPY` to prevent `NaN` from floating-point drift.
+- Sets homogeneous transform element `m[3, 3] = 1.0` instead of reading SolidWorks scale `ArrayData[12]`, avoids mutating input arrays in `PNorm`, and adds null/bounds checks.
+
+#### 5. `71fb294` — `fix(utils,legacy): harden logger setup, version lookup, and SerialNode loading`
+- **Files:** `SW2URDF/Utilities/Logger.cs`, `SW2URDF/Versioning/Version.cs`, `SW2URDF/Legacy/SerialNode.cs`
+- Makes `Logger.Setup()` thread-safe via double-checked locking with `MinimalLock` and `SpecialFolder.UserProfile`.
+- Checks `AssemblyInformationalVersionAttribute` first in `Version.GetCommitVersion()` with `"unknown"` fallbacks.
+- Populates `Link.Parent`/`Link.Children` and guards null collections in legacy `SerialNode` deserialization.
+
+#### 6. `64e6739` — `fix(urdf): harden URDF model null safety, cloning, and inertia tensor handling`
+- **Files:** `SW2URDF/URDF/{Axis,Calibration,Collision,Dynamics,Inertia,Joint,Limit,Link,LinkNode,Mimic,Origin,SafetyController,Texture,URDFElement,Visual}.cs`
+- Adds null guards and safe `is double` numeric getters across URDF model classes.
+- Fixes `Link.Clone()` child `Parent` pointers (`cloned` instead of `this`), `LinkNode.Clone()` metadata fields, and `LinkNode.RebuildLink()` parent references.
+- Copies missing properties in `Link.SetSWComponents`, `Joint.SetJointNonKinematics` (`Mimic`), `Origin`, and `Texture`; skips `Visual`/`Collision` elements when mesh filenames are empty; unsets optional `Limit` when blank.
+- Adds `Inertia.SetInertiaTensor(double[])` alongside bounds-checked `SetMomentMatrix(double[])`.
+
+#### 7. `2ed4e5d` — `fix(ros,xml): harden URDF/package.xml writers and ROS launch generation`
+- **Files:** `SW2URDF/URDF/PackageXMLWriter.cs`, `SW2URDF/URDF/Robot.cs`, `SW2URDF/URDF/URDFWriter.cs`, `SW2URDF/ROS/ROSFiles.cs`
+- Implements `IDisposable` and `try/finally` writer cleanup on `URDFWriter`, `PackageXMLWriter`, and `Robot.WriteURDF()`, and escapes `--` in XML header comments.
+- Separates `<maintainer>` from `<author>` in `package.xml` to match catkin/REP-140 ordering.
+- Uses `Path.Combine`, `using`-disposed `XmlWriter`, null-safe string checks, and lowercase `respawn="true"` in `ROSFiles.cs`.
+
+#### 8. `8b32adf` — `fix(csv): enforce invariant culture, add column mappings, and support Color import`
+- **Files:** `SW2URDF/URDF/Color.cs`, `SW2URDF/URDF/URDFAttribute.cs`, `SW2URDF/URDFExport/CSV/CSVImportExport.cs`, `SW2URDF/URDFExport/CSV/ContextToColumns.cs`
+- Switches `URDFAttribute` and `CsvWriter` number formatting/parsing to `CultureInfo.InvariantCulture`.
+- Adds CSV column mappings for texture filename, child link name, and mimic joint attributes, and implements `Color.SetElementFromData` for RGBA CSV import.
+
+#### 9. `690c2db` — `feat(export): expand sub-assembly descendants and harden SolidWorks component helpers`
+- **Files:** `SW2URDF/URDFExport/CommonSwOperations.cs`
+- Adds `ExpandComponentsWithDescendants` so `ShowComponents`/`HideComponents` recursively toggles child parts inside virtual or nested sub-assemblies during per-link mesh export.
+- Fixes ignored selection `mark` forwarding, falls back to `GetSelectedObjectsComponent4`, formats binary PIDs as hex (`BitConverter.ToString`), and adds null/cast guards.
+
+#### 10. `0e330cc` — `fix(serialization): use UTF-8 encoding, cache attribute definitions, and harden config I/O`
+- **Files:** `SW2URDF/URDFExport/ConfigurationSerialization.cs`
+- Switches XML config serialization/deserialization from ASCII to UTF-8, disposes XML readers, catches malformed XML/serialization exceptions, and accurately sets the `error` out-parameter.
+- Caches SolidWorks `AttributeDef` registrations with a single retry on `COMException`, uses `GetFeatures(false)` for top-level attribute lookup, and populates `node.Link` even when initially null.
+
+#### 11. `357af42` — `fix(package): normalize package paths, update CMakeLists template, and fix YAML joint list`
+- **Files:** `SW2URDF/URDFExport/URDFPackage.cs`
+- Normalizes package directory paths via `Path.Combine`, writes LF line endings in `CMakeLists.txt` (`cmake_minimum_required(VERSION 3.5)` + `textures` install dir), and fixes trailing commas in `joint_names.yaml`.
+
+#### 12. `50d4896` — `fix(export): harden URDF/mesh export pipeline, subcomponent STL frames, and joint estimation`
+- **Files:** `SW2URDF/URDFExport/ExportHelper.cs`, `SW2URDF/URDFExport/ExportHelperExtension.cs`
+- **Subcomponent STL frame fix:** SolidWorks `SaveAs3` ignores `swExportOutputCoordinateSystem` when the coordinate system lives inside a subcomponent rather than the top-level assembly. `SaveSTL` now exports subcomponent-framed links in the global assembly origin and transforms all binary STL vertices and normals into the target subcomponent coordinate frame via `TransformAndCorrectSTLMesh` (with file-lock retry handling).
+- **Lightweight reference geometry refresh:** Calls `UpdateReferenceGeometries()` at the start of `CreateRobotFromTreeView` so subcomponent coordinate systems and axes are recognized after lightweight component resolution.
+- **Reference sketch & joint estimation fixes:** Ensures `referenceSketchName` is initialized when `base_link` uses an existing custom coordinate system (fixing `"Reference sketch  does not exist"` crashes), skips component-based axis estimation for `fixed` joints, fixes `CreateRefOrigin` `EXTSKETCHSEGMENT` selection, and wraps mate suppression/component fixing in `try/finally`.
+- **Inertial & 3DXML fixes:** Fixes the `LocalizeLink` inertia similarity transform ($R^T I R$ via `SetInertiaTensor`), creates `Origin_global` before computing `base_link` inertia, adjusts only `Visual`/`Collision` origins in `Save3dxml`, recurses through fixed-frame children in `ExportFiles`, and updates single-part export to write `package.xml`.
+
+#### 13. `fbcc844` — `fix(ui): harden WinForms export dialogs, numeric input, and live joint-type UI`
+- **Files:** `SW2URDF/UI/AssemblyExportForm.cs`, `SW2URDF/UI/AssemblyExportFormExtension.cs`, `SW2URDF/UI/PartExportForm.cs`
+- Disposes file dialogs, GDI `Font` instances, and global/control event subscriptions on close.
+- Makes `NumericalTextBoxKeyPress` selection-aware and culture-invariant; updates joint limit/unit indicators live when changing joint type; excludes self-references from mimic joint dropdowns; fixes `PartExportForm` collision origin loading.
+
+#### 14. `0353472` — `fix(merge): fix WPF tree merge bindings, drag-and-drop, and link matching`
+- **Files:** `SW2URDF/UI/TreeMergeWPF.xaml`, `SW2URDF/UI/TreeMergeWPF.xaml.cs`, `SW2URDF/UI/URDFTreeView.cs`, `SW2URDF/URDFExport/URDFMerge/TreeMerger.cs`, `SW2URDF/URDFExport/URDFMerge/URDFTreeCorrespondance.cs`
+- Matches links via `(item?.Tag as Link)?.Name` instead of `FrameworkElement.Name` (allowing arbitrary URDF link names), preserves drag-and-drop hierarchy changes across `MergeAndUpdate()`, prevents duplicate drag-and-drop event subscriptions, and merges `Joint.Mimic`.
+
+#### 15. `7a6690e` — `fix(export): fix PropertyManager control IDs, close lifecycle, and tree validation`
+- **Files:** `SW2URDF/URDFExport/ExportPropertyManager.cs`, `SW2URDF/URDFExport/ExportPropertyManagerExtension.cs`
+- Assigns distinct PropertyManager control IDs for joint name, axis, and joint-type controls (fixing ID collisions).
+- Defers heavy robot build and WinForms dialog launch to `AfterClose()`, and skips duplicate `SaveActiveNode()` in `OnClose` during export so SolidWorks clearing the selection box on close does not wipe `base_link`'s components.
+- Computes `PMTree.Height` in DPI-aware dialog units, refreshes reference geometries after resolving lightweight components, validates tree drag-and-drop against cycles, and fixes joint-name uniqueness and sibling-traversal bugs.
+
+#### 16. `a9abefb` — `fix(sw): modernize SolidWorks event handlers and harden add-in lifecycle`
+- **Files:** `SW2URDF/SW/EventHandling.cs`, `SW2URDF/SW/SwAddin.cs`
+- Replaces deprecated SolidWorks `DestroyNotify` / `ComponentStateChangeNotify` / `RepaintNotify` hooks with `DestroyNotify2` (detaching only on `swDestroyNotifyDestroy`).
+- Resolves lightweight assembly components upfront in `SetupAssemblyExporter()` before opening the PropertyManager so subcomponent coordinate systems and axes populate PropertyManager dropdowns immediately.
+- Resolves menu icon paths relative to the add-in DLL, fixes `@&Tools` menu removal, validates `Save3` results, and hardens COM/registry teardown.
+
+#### 17. `9c65884` — `test: open test model as swDocPART instead of swDocASSEMBLY`
+- **Files:** `SW2URDF/Test/SW2URDFTest.cs`
+- Passes `swDocPART` instead of `swDocASSEMBLY` when opening part test fixtures in `SW2URDFTest`.
+
+#### 18. `07c09ee` — `fix(export): skip hidden components and bodies when computing inertial properties`
+- **Files:** `SW2URDF/URDFExport/ExportHelperExtension.cs`
+- Skips hidden components (`swComponentVisibilityState_e.swComponentHidden`) and hidden solid bodies (`!body.Visible`) in `GetBodies()` so exported link masses and inertias match SolidWorks' default Mass Properties and exclude hidden reference solids (such as sensor FOV cones).
+
+#### 19. `6a9a1ac` — `fix(export): orient localized joint axes along positive coordinate axis (+Z right-hand rule)`
+- **Files:** `SW2URDF/URDFExport/ExportHelperExtension.cs`
+- Orients localized joint axes in `LocalizeAxis()` so the dominant coordinate component (prioritizing `+Z`) is positive, preventing arbitrary `±` sign flips caused by undirected SolidWorks `RefAxis` start/end parameterization and ensuring joints follow the right-hand rule around `+Z`.
+
