@@ -1089,13 +1089,14 @@ namespace SW2URDF.URDFExport
                 (int)swAddControlOptions_e.swControlOptions_Enabled;
             PMTree = PMPage.AddControl2(dotNetTree,
                 (short)swPropertyManagerPageControlType_e.swControlType_WindowFromHandle, caption, 0, (int)options, "");
+            fontRegular = new Font("Segoe UI", 7.5f, FontStyle.Regular);
+            fontBold = new Font("Segoe UI", 7.5f, FontStyle.Bold);
             Tree = new TreeView
             {
                 Height = 163,
-                Visible = true
+                Visible = true,
+                Font = fontRegular
             };
-            fontRegular = new Font(Tree.Font, FontStyle.Regular);
-            fontBold = new Font(Tree.Font, FontStyle.Bold);
 
             Tree.AfterSelect += new TreeViewEventHandler(TreeAfterSelect);
             Tree.NodeMouseClick += new TreeNodeMouseClickEventHandler(TreeNodeMouseClick);
