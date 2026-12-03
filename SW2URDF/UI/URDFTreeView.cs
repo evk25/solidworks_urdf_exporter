@@ -11,19 +11,27 @@ namespace SW2URDF.UI
     {
         public event EventHandler<TreeModifiedEventArgs> TreeModified = delegate { };
 
+        private Point dragStartPoint;
+
         public URDFTreeView()
         {
+            AllowDrop = true;
+            PreviewMouseLeftButtonDown += TreePreviewMouseLeftButtonDown;
+            MouseMove += TreeMouseMove;
+            Drop += TreeViewDrop;
         }
 
         public void SetTree(Link link)
         {
             Items.Clear();
 
+            if (link == null)
+            {
+                return;
+            }
+
             TreeViewItem item = BuildTreeViewItem(link);
-            MouseMove += TreeMouseMove;
-            Drop += TreeViewDrop;
             Items.Add(item);
-            AllowDrop = true;
         }
 
         public List<TreeViewItem> Flatten()
@@ -49,16 +57,21 @@ namespace SW2URDF.UI
                 Tag = link,
                 IsExpanded = true,
                 AllowDrop = true,
-                Name = link.Name,
                 Header = link.Name,
             };
 
             item.DragEnter += ItemDragEnter;
             item.DragLeave += ItemDragLeave;
 
-            foreach (Link child in link.Children)
+            if (link.Children != null)
             {
-                item.Items.Add(BuildTreeViewItem(child));
+                foreach (Link child in link.Children)
+                {
+                    if (child != null)
+                    {
+                        item.Items.Add(BuildTreeViewItem(child));
+                    }
+                }
             }
 
             return item;
@@ -66,7 +79,7 @@ namespace SW2URDF.UI
 
         private bool IsValidDrop(TreeView tree, TreeViewItem package, DragEventArgs e)
         {
-            if (package == null)
+            if (tree == null || package == null)
             {
                 return false;
             }
@@ -87,7 +100,7 @@ namespace SW2URDF.UI
 
         private bool IsValidDrop(TreeViewItem target, DragEventArgs e)
         {
-            if (!(e.Data.GetData(typeof(TreeViewItem)) is TreeViewItem package))
+            if (target == null || !(e.Data.GetData(typeof(TreeViewItem)) is TreeViewItem package))
             {
                 return false;
             }
@@ -97,7 +110,7 @@ namespace SW2URDF.UI
                 return false;
             }
 
-            if (!target.IsAncestorOf(package) && !package.IsAncestorOf(target))
+            if (!IsAncestorOf(package) || !IsAncestorOf(target))
             {
                 // If the target and the package aren't in the same tree, then no bueno
                 return false;
@@ -119,13 +132,21 @@ namespace SW2URDF.UI
         /// For the second case, it's the package is simply removed from its parent and attached to the target. With all
         /// the descendents brought with it.
         /// </summary>
-        /// <param name="treeView"></param>
         /// <param name="target"></param>
         /// <param name="package"></param>
+        /// <param name="position"></param>
         private void ProcessDragDropOnItem(TreeViewItem target, TreeViewItem package, int position = -1)
         {
+            if (target == null || package == null || target == package)
+            {
+                return;
+            }
+
             // The parent of the package could be either a TreeView or TreeViewItem
-            ItemsControl packageParent = (ItemsControl)package.Parent;
+            if (!(package.Parent is ItemsControl packageParent))
+            {
+                return;
+            }
 
             // Clear background because DragLeave won't be activated
             target.Background = null;
@@ -133,19 +154,21 @@ namespace SW2URDF.UI
             {
                 // You are now creating a hole in the tree, to resolve, we'll promote
                 // the target to a child of the package's parent, and then add the package
-                // to the target's children. We already know the target's parent is a TreeViewItem
-                // so the cast is fine
-                TreeViewItem targetParent = (TreeViewItem)target.Parent;
+                // to the target's children.
+                if (!(target.Parent is TreeViewItem targetParent))
+                {
+                    return;
+                }
 
                 targetParent.Items.Remove(target);
                 packageParent.Items.Add(target);
 
-                // The package and its remaing branches are then added to the target
+                // The package and its remaining branches are then added to the target
                 packageParent.Items.Remove(package);
             }
             else
             {
-                // The simplest of cases. We can just remove the package from it's previous parent
+                // The simplest of cases. We can just remove the package from its previous parent
                 // and add it to its new parent.
                 packageParent.Items.Remove(package);
             }
@@ -156,7 +179,8 @@ namespace SW2URDF.UI
             }
             else
             {
-                target.Items.Insert(position, package);
+                int clampedIndex = Math.Max(0, Math.Min(position, target.Items.Count));
+                target.Items.Insert(clampedIndex, package);
             }
 
             TreeModified(this, new TreeModifiedEventArgs { Tree = this });
@@ -224,10 +248,9 @@ namespace SW2URDF.UI
                 // want to put set it as the closest's first item.
                 ProcessDragDropOnItem(closest, package, 0);
             }
-            else
+            else if (closest.Parent is TreeViewItem parent)
             {
                 // If the closest was found, then add it to its parent at the appropriate index
-                TreeViewItem parent = (TreeViewItem)closest.Parent;
                 int closestIndex = parent.Items.IndexOf(closest);
                 ProcessDragDropOnItem(parent, package, closestIndex + 1);
             }
@@ -235,7 +258,7 @@ namespace SW2URDF.UI
 
         private void TreeViewDrop(object sender, DragEventArgs e)
         {
-            TreeView tree = (TreeView)sender;
+            TreeView tree = sender as TreeView;
             TreeViewItem package = e.Data.GetData(typeof(TreeViewItem)) as TreeViewItem;
 
             if (!IsValidDrop(tree, package, e))
@@ -243,18 +266,16 @@ namespace SW2URDF.UI
                 return;
             }
 
-            if (e.Source.GetType() == typeof(TreeViewItem))
+            if (e.Source is TreeViewItem targetItem)
             {
                 // Dropping onto a Tree node
-                ProcessDragDropOnItem((TreeViewItem)e.Source, package);
+                ProcessDragDropOnItem(targetItem, package);
             }
-            else if (e.Source.GetType() == typeof(TreeView))
+            else if (e.Source is URDFTreeView)
             {
                 // Dropping outside of a node will reorder nodes
                 ProcessDragDropOnTree(tree, package, e);
             }
-
-            TreeModified(this, new TreeModifiedEventArgs { Tree = this });
         }
 
         /// <summary>
@@ -264,10 +285,10 @@ namespace SW2URDF.UI
         /// <param name="e"></param>
         private void ItemDragEnter(object sender, DragEventArgs e)
         {
-            if (IsValidDrop((TreeViewItem)sender, e))
+            if (sender is TreeViewItem target && IsValidDrop(target, e))
             {
-                TreeViewItem target = (TreeViewItem)e.Source;
                 target.Background = SystemColors.ActiveBorderBrush;
+                e.Handled = true;
             }
         }
 
@@ -278,25 +299,30 @@ namespace SW2URDF.UI
         /// <param name="e"></param>
         private void ItemDragLeave(object sender, DragEventArgs e)
         {
-            if (e.Source.GetType() == typeof(TreeViewItem))
+            if (sender is TreeViewItem target)
             {
-                TreeViewItem target = (TreeViewItem)e.Source;
                 target.Background = null;
             }
+        }
+
+        private void TreePreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            dragStartPoint = e.GetPosition(null);
         }
 
         private void TreeMouseMove(object sender, MouseEventArgs e)
         {
             TreeView treeView = sender as TreeView;
-            if (e.MouseDevice.LeftButton == MouseButtonState.Pressed)
+            if (treeView != null && e.LeftButton == MouseButtonState.Pressed)
             {
-                treeView.InputHitTest(e.GetPosition(treeView));
-                //Point downPos = e.GetPosition(null);
+                Point currentPos = e.GetPosition(null);
+                Vector diff = dragStartPoint - currentPos;
 
-                if (treeView.SelectedValue != null)
+                if ((Math.Abs(diff.X) >= SystemParameters.MinimumHorizontalDragDistance ||
+                     Math.Abs(diff.Y) >= SystemParameters.MinimumVerticalDragDistance) &&
+                    treeView.SelectedItem is TreeViewItem selectedItem)
                 {
-                    //TreeViewItem treeviewItem = e.Source as TreeViewItem;
-                    DragDrop.DoDragDrop(treeView, treeView.SelectedValue, DragDropEffects.Move);
+                    DragDrop.DoDragDrop(treeView, selectedItem, DragDropEffects.Move);
                     e.Handled = true;
                 }
             }

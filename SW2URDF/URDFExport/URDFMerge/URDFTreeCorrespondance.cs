@@ -16,29 +16,40 @@ namespace SW2URDF.URDFExport.URDFMerge
 
         public void BuildCorrespondance(URDFTreeView existingTree, List<Link> loadedLinks, out List<Link> matchedLinks, out List<Link> unmatchedLinks)
         {
-            List<TreeViewItem> existingItemsList = existingTree.Flatten();
-
             ItemToLink.Clear();
+            matchedLinks = new List<Link>();
+            unmatchedLinks = new List<Link>();
 
+            if (existingTree == null || loadedLinks == null)
+            {
+                return;
+            }
+
+            List<TreeViewItem> existingItemsList = existingTree.Flatten();
             Dictionary<string, TreeViewItem> existingNameToItemsLookup = new Dictionary<string, TreeViewItem>();
             foreach (TreeViewItem item in existingItemsList)
             {
-                existingNameToItemsLookup[item.Name] = item;
-            }
-
-            Dictionary<string, Link> loadedNameToLinkLookup = new Dictionary<string, Link>();
-            foreach (Link link in loadedLinks)
-            {
-                loadedNameToLinkLookup[link.Name] = link;
-            }
-
-            matchedLinks = new List<Link>();
-            unmatchedLinks = new List<Link>();
-            foreach (KeyValuePair<string, Link> entry in loadedNameToLinkLookup)
-            {
-                Link loadedLink = entry.Value;
-                if (existingNameToItemsLookup.TryGetValue(entry.Key, out TreeViewItem item))
+                string linkName = (item?.Tag as Link)?.Name;
+                if (!string.IsNullOrEmpty(linkName) && !existingNameToItemsLookup.ContainsKey(linkName))
                 {
+                    existingNameToItemsLookup[linkName] = item;
+                }
+            }
+
+            HashSet<string> matchedNames = new HashSet<string>();
+            foreach (Link loadedLink in loadedLinks)
+            {
+                if (loadedLink == null)
+                {
+                    continue;
+                }
+
+                string linkName = loadedLink.Name;
+                if (!string.IsNullOrEmpty(linkName) &&
+                    !matchedNames.Contains(linkName) &&
+                    existingNameToItemsLookup.TryGetValue(linkName, out TreeViewItem item))
+                {
+                    matchedNames.Add(linkName);
                     matchedLinks.Add(loadedLink);
                     ItemToLink[item] = loadedLink;
                 }
@@ -51,6 +62,10 @@ namespace SW2URDF.URDFExport.URDFMerge
 
         public Link GetCorrespondingLink(TreeViewItem item)
         {
+            if (item == null)
+            {
+                return null;
+            }
             ItemToLink.TryGetValue(item, out Link link);
             return link;
         }
