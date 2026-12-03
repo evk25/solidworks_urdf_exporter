@@ -11,7 +11,7 @@ namespace SW2URDF.Legacy
     [DataContract(IsReference = true)]
     public class SerialNode
     {
-        private readonly ILog logger = Logger.GetLogger();
+        private static readonly ILog logger = Logger.GetLogger();
 
         [DataMember]
         public string linkName;
@@ -58,7 +58,7 @@ namespace SW2URDF.Legacy
             node.Link.Joint.Name = jointName;
             node.Link.Joint.AxisName = axisName;
             node.Link.Joint.CoordinateSystemName = coordsysName;
-            node.Link.SWComponentPIDs = componentPIDs;
+            node.Link.SWComponentPIDs = componentPIDs ?? new List<byte[]>();
             node.Link.Joint.Type = jointType;
             node.IsBaseNode = isBaseNode;
             node.IsIncomplete = isIncomplete;
@@ -66,9 +66,18 @@ namespace SW2URDF.Legacy
             node.Name = node.Link.Name;
             node.Text = node.Link.Name;
 
-            foreach (SerialNode child in Nodes)
+            if (Nodes != null)
             {
-                node.Nodes.Add(child.BuildLinkNodeFromSerialNode());
+                foreach (SerialNode child in Nodes)
+                {
+                    if (child != null)
+                    {
+                        LinkNode childNode = child.BuildLinkNodeFromSerialNode();
+                        childNode.Link.Parent = node.Link;
+                        node.Link.Children.Add(childNode.Link);
+                        node.Nodes.Add(childNode);
+                    }
+                }
             }
             return node;
         }
