@@ -1082,70 +1082,6 @@ namespace SW2URDF.URDFExport
                 (int)swNumberboxUnitType_e.swNumberBox_UnitlessInteger, 0, int.MaxValue, true, 1, 1, 1);
             PMNumberBoxChildCount.Value = 0;
 
-            // Load Configuration button
-            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Button;
-            caption = "Load Configuration...";
-            tip = "Import values from a CSV file";
-            alignment = 0;// (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_DoubleIndent;
-            options = (int)swAddControlOptions_e.swControlOptions_Visible +
-                (int)swAddControlOptions_e.swControlOptions_Enabled;
-            PMButtonLoad = PMGroup.AddControl2(
-                LoadConfigurationID, (short)controlType, caption, (short)alignment, (int)options, tip);
-            (PMButtonLoad as IPropertyManagerPageControl).Width = 200;
-
-            // Loaded CSV Filename label
-            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Label;
-            caption = "Imported File: ";
-            tip = "";
-            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
-            options = 0;
-            PMLabelCSVFilename = PMGroup.AddControl2(
-                LoadedCSVFilenameID, (short)controlType, caption, (short)alignment, (int)options, tip);
-
-            // Create Check Boxes to select whether to recompute values
-            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Checkbox;
-            caption = "Compute Mass and Inertia";
-            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
-            tip = "External values have been loaded. Check this box to recompute the Mass and Inertia values";
-            options = 0;
-            PMComputeMassInertia = PMGroup.AddControl2(
-                ComputeMassInertiaID, (short)controlType, caption, (short)alignment, (int)options, tip);
-            PMComputeMassInertia.Checked = true;
-
-            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Checkbox;
-            caption = "Compute Visual and Collision";
-            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
-            tip = "External values have been loaded. Check this box to recompute the visual and collision values";
-            options = 0;
-            PMComputeVisualCollision = PMGroup.AddControl2(
-                ComputeVisualCollisionID, (short)controlType, caption, (short)alignment, (int)options, tip);
-            PMComputeVisualCollision.Checked = true;
-
-            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Checkbox;
-            caption = "Compute Joint Kinematics";
-            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
-            tip = "External values have been loaded. Check this box to recompute the joint kinematics";
-            options = 0;
-            PMComputeJointKinematics = PMGroup.AddControl2(
-                ComputeJointKinematicsID, (short)controlType, caption, (short)alignment, (int)options, tip);
-            PMComputeJointKinematics.Checked = true;
-
-            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Checkbox;
-            caption = "Compute Joint Limits";
-            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
-            tip = "External values have been loaded. Check this box to recompute the joint limits";
-            options = 0;
-            PMComputeJointLimits = PMGroup.AddControl2(
-                ComputeJointLimitsID, (short)controlType, caption, (short)alignment, (int)options, tip);
-            PMComputeJointLimits.Checked = true;
-
-            options = (int)swAddControlOptions_e.swControlOptions_Visible +
-                (int)swAddControlOptions_e.swControlOptions_Enabled;
-            PMButtonExport = PMGroup.AddControl2(ButtonExportID,
-                (short)swPropertyManagerPageControlType_e.swControlType_Button,
-                "Preview and Export...", 0, (int)options, "Preview the generated URDF and export to a URDF package");
-            (PMButtonExport as IPropertyManagerPageControl).Width = 200;
-
             controlType = (int)swPropertyManagerPageControlType_e.swControlType_WindowFromHandle;
             caption = "Link Tree";
             alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
@@ -1178,6 +1114,71 @@ namespace SW2URDF.URDFExport
             {
                 logger.Warn("Failed to enable AllowDrop on PropertyManager TreeView", ex);
             }
+
+            // Load Configuration button (below Link Tree)
+            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Button;
+            caption = "Load Configuration...";
+            tip = "Import values from a CSV file";
+            alignment = 0;
+            options = (int)swAddControlOptions_e.swControlOptions_Visible +
+                (int)swAddControlOptions_e.swControlOptions_Enabled;
+            PMButtonLoad = PMPage.AddControl2(
+                LoadConfigurationID, (short)controlType, caption, (short)alignment, (int)options, tip);
+            (PMButtonLoad as IPropertyManagerPageControl).Width = 200;
+
+            // Loaded CSV Filename label
+            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Label;
+            caption = "Imported File: ";
+            tip = "";
+            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
+            options = 0;
+            PMLabelCSVFilename = PMPage.AddControl2(
+                LoadedCSVFilenameID, (short)controlType, caption, (short)alignment, (int)options, tip);
+
+            // Create Check Boxes to select whether to recompute values
+            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Checkbox;
+            caption = "Compute Mass and Inertia";
+            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
+            tip = "External values have been loaded. Check this box to recompute the Mass and Inertia values";
+            options = 0;
+            PMComputeMassInertia = PMPage.AddControl2(
+                ComputeMassInertiaID, (short)controlType, caption, (short)alignment, (int)options, tip);
+            PMComputeMassInertia.Checked = true;
+
+            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Checkbox;
+            caption = "Compute Visual and Collision";
+            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
+            tip = "External values have been loaded. Check this box to recompute the visual and collision values";
+            options = 0;
+            PMComputeVisualCollision = PMPage.AddControl2(
+                ComputeVisualCollisionID, (short)controlType, caption, (short)alignment, (int)options, tip);
+            PMComputeVisualCollision.Checked = true;
+
+            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Checkbox;
+            caption = "Compute Joint Kinematics";
+            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
+            tip = "External values have been loaded. Check this box to recompute the joint kinematics";
+            options = 0;
+            PMComputeJointKinematics = PMPage.AddControl2(
+                ComputeJointKinematicsID, (short)controlType, caption, (short)alignment, (int)options, tip);
+            PMComputeJointKinematics.Checked = true;
+
+            controlType = (int)swPropertyManagerPageControlType_e.swControlType_Checkbox;
+            caption = "Compute Joint Limits";
+            alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
+            tip = "External values have been loaded. Check this box to recompute the joint limits";
+            options = 0;
+            PMComputeJointLimits = PMPage.AddControl2(
+                ComputeJointLimitsID, (short)controlType, caption, (short)alignment, (int)options, tip);
+            PMComputeJointLimits.Checked = true;
+
+            // Preview and Export button (at the bottom, below Link Tree and Load Configuration)
+            options = (int)swAddControlOptions_e.swControlOptions_Visible +
+                (int)swAddControlOptions_e.swControlOptions_Enabled;
+            PMButtonExport = PMPage.AddControl2(ButtonExportID,
+                (short)swPropertyManagerPageControlType_e.swControlType_Button,
+                "Preview and Export...", 0, (int)options, "Preview the generated URDF and export to a URDF package");
+            (PMButtonExport as IPropertyManagerPageControl).Width = 200;
 
             ToolStripMenuItem addChild = new ToolStripMenuItem();
             ToolStripMenuItem removeChild = new ToolStripMenuItem();
