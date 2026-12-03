@@ -63,6 +63,10 @@ namespace SW2URDF.UI
             AutoUpdatingForm = false;
             fontRegular = new Font(treeViewJointTree.Font, FontStyle.Regular);
             fontBold = new Font(treeViewJointTree.Font, FontStyle.Bold);
+            if (BaseNode != null)
+            {
+                ChangeAllNodeFont(BaseNode, fontRegular);
+            }
             comboBoxJointType.SelectedIndexChanged += ComboBoxJointTypeSelectedIndexChanged;
 
             jointBoxes = new Control[] {
@@ -115,6 +119,10 @@ namespace SW2URDF.UI
             Application.ThreadException -= ExceptionHandler;
             AppDomain.CurrentDomain.UnhandledException -= UnhandledException;
             comboBoxJointType.SelectedIndexChanged -= ComboBoxJointTypeSelectedIndexChanged;
+            if (BaseNode != null)
+            {
+                ChangeAllNodeFont(BaseNode, null);
+            }
             fontRegular?.Dispose();
             fontRegular = null;
             fontBold?.Dispose();

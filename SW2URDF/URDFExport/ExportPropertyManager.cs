@@ -1341,6 +1341,7 @@ namespace SW2URDF.URDFExport
                 {
                     automaticallySwitched = true;
                     Tree.Nodes.Remove(baseNode);
+                    ClearNodeUiReferences(baseNode);
                 }
 
                 if (Tree != null)

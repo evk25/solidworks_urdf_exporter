@@ -565,6 +565,20 @@ namespace SW2URDF.URDFExport
             }
         }
 
+        private static void ClearNodeUiReferences(LinkNode node)
+        {
+            if (node == null)
+            {
+                return;
+            }
+            node.NodeFont = null;
+            node.ContextMenuStrip = null;
+            foreach (LinkNode child in node.Nodes)
+            {
+                ClearNodeUiReferences(child);
+            }
+        }
+
         //Takes care of activating/deactivating the drop down menus, lables and text box for
         // joint configuration. Generally these are deactivated for the base node
         private void EnableControls(bool enableJoints)
