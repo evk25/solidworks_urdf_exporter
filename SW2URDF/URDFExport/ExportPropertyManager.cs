@@ -33,13 +33,12 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Windows.Forms;
+using System.Windows.Interop;
 
 namespace SW2URDF.URDFExport
 {
     [ComVisible(true)]
-    [Serializable]
     public sealed partial class ExportPropertyManager : PropertyManagerPage2Handler9
     {
         #region class variables
@@ -54,6 +53,12 @@ namespace SW2URDF.URDFExport
         public List<Link> linksToVisit;
         public LinkNode rightClickedNode;
         private readonly ContextMenuStrip docMenu;
+        private Font fontRegular;
+        private Font fontBold;
+        private bool pendingExport;
+        private LinkNode pendingExportBaseNode;
+
+        public bool IsInitialized { get; private set; }
 
         //General objects required for the PropertyManager page
 
@@ -110,16 +115,28 @@ namespace SW2URDF.URDFExport
         private const int ComputeJointKinematicsID = 29;
         private const int ComputeJointLimitsID = 30;
         private const int LoadedCSVFilenameID = 31;
+        private const int TextBoxJointNameID = 32;
+        private const int ComboBoxAxesID = 33;
+        private const int ComboBoxJointTypeID = 34;
+        private const int LabelJointTypeID = 35;
 
         #endregion class variables
 
         public void Show()
         {
+            if (!IsInitialized || PMPage == null)
+            {
+                return;
+            }
             PMPage.Show2(0);
         }
 
         public void Close(bool ok)
         {
+            if (!IsInitialized || PMPage == null)
+            {
+                return;
+            }
             PMPage.Close(ok);
         }
 
@@ -127,13 +144,26 @@ namespace SW2URDF.URDFExport
         public ExportPropertyManager(SldWorks swAppPtr)
         {
             swApp = swAppPtr;
+            linksToVisit = new List<Link>();
+            docMenu = new ContextMenuStrip();
+
+            if (swApp == null)
+            {
+                logger.Error("SolidWorks application pointer was null when creating ExportPropertyManager");
+                return;
+            }
+
             ActiveSWModel = swApp.ActiveDoc;
+            if (ActiveSWModel == null)
+            {
+                logger.Error("Active SolidWorks document was null when creating ExportPropertyManager");
+                MessageBox.Show("No active SolidWorks document found. Please open an assembly before exporting.");
+                return;
+            }
+
             Exporter = new ExportHelper(swApp);
             Exporter.URDFRobot = new Robot();
             Exporter.URDFRobot.Name = ActiveSWModel.GetTitle();
-
-            linksToVisit = new List<Link>();
-            docMenu = new ContextMenuStrip();
 
             string caption = null;
             string tip = null;
@@ -156,10 +186,11 @@ namespace SW2URDF.URDFExport
                 PageTitle, (int)options, this, ref longerrors);
 
             //Make sure that the page was created properly
-            if (longerrors == (int)swPropertyManagerPageStatus_e.swPropertyManagerPage_Okay)
+            if (longerrors == (int)swPropertyManagerPageStatus_e.swPropertyManagerPage_Okay && PMPage != null)
             {
                 SetupPropertyManagerPage(ref caption, ref tip, ref options,
                     ref controlType, ref alignment);
+                IsInitialized = true;
             }
             else
             {
@@ -172,31 +203,29 @@ namespace SW2URDF.URDFExport
             #endregion Create and instantiate components of PM page
         }
 
-        private void ExceptionHandler(object sender, ThreadExceptionEventArgs e)
-        {
-            logger.Warn("Exception encountered in URDF configuration form\n" +
-                "Email your maintainer with the log file found at " + Logger.GetFileName(),
-                e.Exception);
-        }
-
-        private void UnhandledException(object sender, UnhandledExceptionEventArgs e)
-        {
-            logger.Error("Unhandled exception in URDF configuration form\n" +
-                "Email your maintainer with the log file found at " + Logger.GetFileName(),
-                (Exception)e.ExceptionObject);
-        }
-
         #region Implemented Property Manager Page Handler Methods
 
         void IPropertyManagerPage2Handler9.AfterActivation()
         {
-            //Turns the selection box blue so that selected components are added to the PMPage
-            // selection box
-            PMSelection.SetSelectionFocus();
+            try
+            {
+                //Turns the selection box blue so that selected components are added to the PMPage
+                // selection box
+                PMSelection?.SetSelectionFocus();
+            }
+            catch (Exception ex)
+            {
+                logger.Error("Exception caught on AfterActivation", ex);
+            }
         }
 
         private void ExportButtonPress()
         {
+            if (!IsInitialized || Tree == null || Tree.Nodes.Count == 0)
+            {
+                return;
+            }
+
             SaveActiveNode();
 
             Exporter.SetComputeInertial(PMComputeMassInertia.Checked);
@@ -205,60 +234,70 @@ namespace SW2URDF.URDFExport
             Exporter.SetComputeJointLimits(PMComputeJointLimits.Checked);
 
             // Only if everything is A-OK, then do we proceed.
-            if (CheckIfNamesAreUnique((LinkNode)Tree.Nodes[0]) && CheckNodesComplete(Tree))
+            if (!CheckIfNamesAreUnique((LinkNode)Tree.Nodes[0]) || !CheckNodesComplete(Tree))
             {
-                //It saves automatically when sending Okay as true;
-                PMPage.Close(true); 
-                AssemblyDoc assy = (AssemblyDoc)ActiveSWModel;
+                return;
+            }
 
-                //This call can be a real sink of processing time if the model is large.
-                //Unfortunately there isn't a way around it I believe.
-                int result = assy.ResolveAllLightWeightComponents(true);
+            if (!(ActiveSWModel is AssemblyDoc assy))
+            {
+                logger.Error("Active SolidWorks document is not an assembly");
+                MessageBox.Show("The active SolidWorks document must be an assembly to export.");
+                return;
+            }
 
-                // If the user confirms to resolve the components and they are successfully
-                // resolved we can continue
-                if (result == (int)swComponentResolveStatus_e.swResolveOk)
+            //This call can be a real sink of processing time if the model is large.
+            //Unfortunately there isn't a way around it I believe.
+            int result = (int)swComponentResolveStatus_e.swResolveOk;
+            bool resolvedLightweight = false;
+            if (assy.GetLightWeightComponentCount() > 0)
+            {
+                result = assy.ResolveAllLightWeightComponents(true);
+                resolvedLightweight = true;
+            }
+
+            // If the user confirms to resolve the components and they are successfully
+            // resolved we can continue
+            if (result == (int)swComponentResolveStatus_e.swResolveOk)
+            {
+                if (resolvedLightweight)
                 {
-                    List<string> unresolvedComponents = new List<string>();
-                    CheckModelDocsExist((LinkNode)Tree.Nodes[0], unresolvedComponents);
-                    if (unresolvedComponents.Count > 0)
-                    {
-                        string componentNames = string.Join("\r\n", unresolvedComponents);
-                        logger.Error("SolidWorks told us the resolve succeeded, but ModelDocs" +
-                            " could not be obtained for: " + componentNames);
-                        MessageBox.Show("Model Documents could not be obtained for the following" +
-                            " components. Plesae resolve them:\r\n" + componentNames);
-                        return;
-                    }
+                    Exporter.UpdateReferenceGeometries();
+                }
 
-                    // Builds the links and joints from the PMPage configuration
-                    LinkNode BaseNode = (LinkNode)Tree.Nodes[0];
-                    automaticallySwitched = true;
-                    Tree.Nodes.Remove(BaseNode);
+                List<string> unresolvedComponents = new List<string>();
+                CheckModelDocsExist((LinkNode)Tree.Nodes[0], unresolvedComponents);
+                if (unresolvedComponents.Count > 0)
+                {
+                    string componentNames = string.Join("\r\n", unresolvedComponents);
+                    logger.Error("SolidWorks told us the resolve succeeded, but ModelDocs" +
+                        " could not be obtained for: " + componentNames);
+                    MessageBox.Show("Model Documents could not be obtained for the following" +
+                        " components. Please resolve them:\r\n" + componentNames);
+                    return;
+                }
 
-                    bool exportSuccess = Exporter.CreateRobotFromTreeView(BaseNode);
-                    if (exportSuccess)
-                    {
-                        AssemblyExportForm exportForm = new AssemblyExportForm(swApp, BaseNode, Exporter);
-                        exportForm.Exporter = Exporter;
-                        exportForm.Show();
-                    }
-                }
-                else if (result == (int)swComponentResolveStatus_e.swResolveError ||
-                    result == (int)swComponentResolveStatus_e.swResolveNotPerformed)
-                {
-                    logger.Warn("Resolving components failed. Warning user to do so on their own");
-                    MessageBox.Show("Resolving components failed. In order to export to URDF, " +
-                        " this tool needs all components to be resolved. Try resolving " +
-                        "lightweight components manually before attempting to export again");
-                }
-                else if (result == (int)swComponentResolveStatus_e.swResolveAbortedByUser)
-                {
-                    logger.Warn("Components were not resolved by user");
-                    MessageBox.Show("In order to export to URDF, this tool needs all " +
-                        "components to be resolved. You can resolve them manually or try " +
-                        "exporting again");
-                }
+                // Capture base node and defer heavy export + modal/form creation until AfterClose()
+                pendingExportBaseNode = (LinkNode)Tree.Nodes[0];
+                pendingExport = true;
+
+                // It saves automatically when sending Okay as true
+                PMPage?.Close(true);
+            }
+            else if (result == (int)swComponentResolveStatus_e.swResolveError ||
+                result == (int)swComponentResolveStatus_e.swResolveNotPerformed)
+            {
+                logger.Warn("Resolving components failed. Warning user to do so on their own");
+                MessageBox.Show("Resolving components failed. In order to export to URDF, " +
+                    " this tool needs all components to be resolved. Try resolving " +
+                    "lightweight components manually before attempting to export again");
+            }
+            else if (result == (int)swComponentResolveStatus_e.swResolveAbortedByUser)
+            {
+                logger.Warn("Components were not resolved by user");
+                MessageBox.Show("In order to export to URDF, this tool needs all " +
+                    "components to be resolved. You can resolve them manually or try " +
+                    "exporting again");
             }
         }
 
@@ -270,7 +309,7 @@ namespace SW2URDF.URDFExport
 
         private void TreeMergeCompleted(object sender, TreeMergedEventArgs e)
         {
-            if (!e.Success)
+            if (e == null || !e.Success || e.MergedTree == null || Tree == null)
             {
                 MessageBox.Show("Merging the loaded CSV configuration with the assembly's configuration " +
                     "failed. Check your CSV file. If you continue to run into errors, delete the " +
@@ -278,13 +317,21 @@ namespace SW2URDF.URDFExport
                 return;
             }
 
+            previouslySelectedNode = null;
+            automaticallySwitched = false;
             Tree.Nodes.Clear();
             foreach (System.Windows.Controls.TreeViewItem item in e.MergedTree.Items)
             {
-                Tree.Nodes.Add(LinkNodeFromTreeViewItem(item));
+                LinkNode rootNode = LinkNodeFromTreeViewItem(item);
+                if (rootNode != null)
+                {
+                    AddDocMenu(rootNode);
+                    Tree.Nodes.Add(rootNode);
+                }
             }
 
             Tree.ExpandAll();
+            UpdateTreeHeight();
             if (Tree.Nodes.Count > 0)
             {
                 Tree.SelectedNode = Tree.Nodes[0];
@@ -307,68 +354,90 @@ namespace SW2URDF.URDFExport
 
         private LinkNode LinkNodeFromTreeViewItem(System.Windows.Controls.TreeViewItem item)
         {
-            Link itemLink = (Link)item.Tag;
+            if (item == null || !(item.Tag is Link itemLink))
+            {
+                return null;
+            }
             LinkNode node = new LinkNode
             {
                 Link = itemLink,
                 Name = itemLink.Name,
                 Text = itemLink.Name
             };
-            node.IsBaseNode = item.Parent.GetType() != typeof(System.Windows.Controls.TreeViewItem);
+            node.IsBaseNode = !(item.Parent is System.Windows.Controls.TreeViewItem);
             foreach (System.Windows.Controls.TreeViewItem child in item.Items)
             {
-                node.Nodes.Add(LinkNodeFromTreeViewItem(child));
+                LinkNode childNode = LinkNodeFromTreeViewItem(child);
+                if (childNode != null)
+                {
+                    node.Nodes.Add(childNode);
+                }
             }
             return node;
         }
 
         private void LoadFromCSV()
         {
+            if (Tree == null || Tree.Nodes.Count == 0 || ActiveSWModel == null)
+            {
+                return;
+            }
+
             SaveActiveNode();
 
             LinkNode existingBaseNode = (LinkNode)Tree.Nodes[0].Clone();
-            IPropertyManagerPageControl loadConfigurationControl = (IPropertyManagerPageControl)PMButtonLoad;
 
             if (existingBaseNode == null || !existingBaseNode.RebuildLink().AreRequiredFieldsSatisfied())
             {
                 logger.Warn("Loading a configuration with an incomplete export");
                 if (MessageBox.Show(
                     "This model has not been fully exported and saved. Merging may result in an incomplete URDF, " +
-                    "would you like to continue?", "Continue with incomplete export?", MessageBoxButtons.YesNo) == 
-                        DialogResult.No) {
+                    "would you like to continue?", "Continue with incomplete export?", MessageBoxButtons.YesNo) ==
+                        DialogResult.No)
+                {
                     return;
                 }
             }
 
-            OpenFileDialog loadFileDialog = new OpenFileDialog
+            using (OpenFileDialog loadFileDialog = new OpenFileDialog
             {
                 Filter = "CSV (.csv)|*.csv|All files (*.*)|*.*",
                 Multiselect = false,
                 ValidateNames = true,
                 CheckPathExists = true
-            };
-
-            if (loadFileDialog.ShowDialog() == DialogResult.OK)
+            })
             {
-                logger.Info("Loading configuration " + loadFileDialog.FileName);
-                using (Stream stream = loadFileDialog.OpenFile())
+                if (loadFileDialog.ShowDialog() == DialogResult.OK)
                 {
-                    List<Link> loadedLinks = ImportExport.LoadURDFRobotFromCSV(stream);
-                    if (loadedLinks == null)
+                    logger.Info("Loading configuration " + loadFileDialog.FileName);
+                    using (Stream stream = loadFileDialog.OpenFile())
                     {
-                        return;
+                        List<Link> loadedLinks = ImportExport.LoadURDFRobotFromCSV(stream);
+                        if (loadedLinks == null)
+                        {
+                            return;
+                        }
+
+                        logger.Info("Link successfully loaded");
+
+                        string filename = loadFileDialog.SafeFileName;
+                        string assemblyTitle = ActiveSWModel.GetTitle();
+
+                        Link existingBaseLink = existingBaseNode.RebuildLink();
+                        TreeMergeWPF wpf = new TreeMergeWPF(existingBaseLink, loadedLinks,
+                            filename, assemblyTitle);
+                        Frame swFrame = swApp?.IFrameObject() as Frame;
+                        if (swFrame != null)
+                        {
+                            int hwnd = swFrame.GetHWnd();
+                            if (hwnd != 0)
+                            {
+                                new WindowInteropHelper(wpf).Owner = new IntPtr(hwnd);
+                            }
+                        }
+                        wpf.TreeMerged += TreeMergeCompleted;
+                        wpf.ShowDialog();
                     }
-
-                    logger.Info("Link successfully loaded");
-
-                    string filename = loadFileDialog.SafeFileName;
-                    string assemblyTitle = ActiveSWModel.GetTitle();
-
-                    Link existingBaseLink = existingBaseNode.RebuildLink();
-                    TreeMergeWPF wpf = new TreeMergeWPF(existingBaseLink, loadedLinks,
-                        filename, assemblyTitle);
-                    wpf.TreeMerged += TreeMergeCompleted;
-                    wpf.Show();
                 }
             }
         }
@@ -414,14 +483,25 @@ namespace SW2URDF.URDFExport
                     (int)swPropertyManagerPageCloseReasons_e.swPropertyManagerPageClose_Cancel)
                 {
                     logger.Info("Configuration canceled");
+                    pendingExport = false;
+                    pendingExportBaseNode = null;
                     SaveActiveNode();
                 }
                 else if (Reason ==
                     (int)swPropertyManagerPageCloseReasons_e.swPropertyManagerPageClose_Okay)
                 {
                     logger.Info("Configuration saved");
-                    SaveActiveNode();
-                    SaveConfigTree(ActiveSWModel, (LinkNode)Tree.Nodes[0], false);
+                    // When closing via ExportButtonPress, SaveActiveNode() already captured the live
+                    // selection before PMPage.Close(true); calling it again here after SW clears the
+                    // selection box would wipe the currently selected link's components.
+                    if (!pendingExport)
+                    {
+                        SaveActiveNode();
+                    }
+                    if (ActiveSWModel != null && Tree != null && Tree.Nodes.Count > 0)
+                    {
+                        SaveConfigTree(ActiveSWModel, (LinkNode)Tree.Nodes[0], false);
+                    }
                 }
             }
             catch (Exception e)
@@ -457,10 +537,16 @@ namespace SW2URDF.URDFExport
 
         void IPropertyManagerPage2Handler9.OnNumberboxChanged(int Id, double Value)
         {
-            if (Id == NumBoxChildCountID)
+            try
             {
-                LinkNode node = (LinkNode)Tree.SelectedNode;
-                CreateNewNodes(node);
+                if (Id == NumBoxChildCountID && Tree?.SelectedNode is LinkNode node)
+                {
+                    CreateNewNodes(node);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error("Exception caught on number box changed", ex);
             }
         }
 
@@ -472,7 +558,7 @@ namespace SW2URDF.URDFExport
         void IPropertyManagerPage2Handler9.OnSelectionboxListChanged(int Id, int Count)
         {
             // Move focus to next selection box if right-mouse button pressed
-            PMPage.SetCursor((int)swPropertyManagerPageCursors_e.swPropertyManagerPageCursors_Advance);
+            PMPage?.SetCursor((int)swPropertyManagerPageCursors_e.swPropertyManagerPageCursors_Advance);
         }
 
         bool IPropertyManagerPage2Handler9.OnSubmitSelection(
@@ -484,11 +570,17 @@ namespace SW2URDF.URDFExport
 
         void IPropertyManagerPage2Handler9.OnTextboxChanged(int Id, string Text)
         {
-            if (Id == TextBoxLinkNameID)
+            try
             {
-                LinkNode node = (LinkNode)Tree.SelectedNode;
-                node.Text = PMTextBoxLinkName.Text;
-                node.Name = PMTextBoxLinkName.Text;
+                if (Id == TextBoxLinkNameID && Tree?.SelectedNode is LinkNode node && PMTextBoxLinkName != null)
+                {
+                    node.Text = PMTextBoxLinkName.Text;
+                    node.Name = PMTextBoxLinkName.Text;
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error("Exception caught on textbox changed", ex);
             }
         }
 
@@ -531,16 +623,23 @@ namespace SW2URDF.URDFExport
         //When a keyboard key is pressed on the tree
         private void TreeKeyDown(object sender, KeyEventArgs e)
         {
-            if (rightClickedNode.IsEditing)
+            try
             {
-                if (e.KeyCode == Keys.Enter)
+                if (rightClickedNode != null && rightClickedNode.IsEditing)
                 {
-                    rightClickedNode.EndEdit(false);
+                    if (e.KeyCode == Keys.Enter)
+                    {
+                        rightClickedNode.EndEdit(false);
+                    }
+                    else if (e.KeyCode == Keys.Escape)
+                    {
+                        rightClickedNode.EndEdit(true);
+                    }
                 }
-                else if (e.KeyCode == Keys.Escape)
-                {
-                    rightClickedNode.EndEdit(true);
-                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error("Exception caught on tree view KeyDown", ex);
             }
         }
 
@@ -549,6 +648,10 @@ namespace SW2URDF.URDFExport
         {
             try
             {
+                if (rightClickedNode == null)
+                {
+                    return;
+                }
                 CreateNewNodes(rightClickedNode, 1);
             }
             catch (Exception ex)
@@ -565,6 +668,14 @@ namespace SW2URDF.URDFExport
         {
             try
             {
+                if (rightClickedNode == null || rightClickedNode.IsBaseNode || rightClickedNode.Parent == null)
+                {
+                    return;
+                }
+                if (previouslySelectedNode == rightClickedNode || IsAncestor(rightClickedNode, previouslySelectedNode))
+                {
+                    previouslySelectedNode = null;
+                }
                 LinkNode parent = (LinkNode)rightClickedNode.Parent;
                 parent.Nodes.Remove(rightClickedNode);
             }
@@ -584,6 +695,10 @@ namespace SW2URDF.URDFExport
         {
             try
             {
+                if (rightClickedNode == null || Tree == null || PMPage == null)
+                {
+                    return;
+                }
                 Tree.SelectedNode = rightClickedNode;
                 Tree.LabelEdit = true;
                 rightClickedNode.BeginEdit();
@@ -598,11 +713,44 @@ namespace SW2URDF.URDFExport
             }
         }
 
+        private static bool IsAncestor(LinkNode potentialAncestor, LinkNode node)
+        {
+            if (potentialAncestor == null || node == null)
+            {
+                return false;
+            }
+            TreeNode current = node.Parent;
+            while (current != null)
+            {
+                if (current == potentialAncestor)
+                {
+                    return true;
+                }
+                current = current.Parent;
+            }
+            return false;
+        }
+
+        private bool IsValidTreeDragDrop(LinkNode draggedNode, LinkNode targetNode)
+        {
+            return draggedNode != null &&
+                   !draggedNode.IsBaseNode &&
+                   draggedNode.Parent != null &&
+                   draggedNode.TreeView == Tree &&
+                   targetNode != null &&
+                   draggedNode != targetNode &&
+                   !IsAncestor(draggedNode, targetNode);
+        }
+
         private void TreeItemDrag(object sender, ItemDragEventArgs e)
         {
             try
             {
-                Tree.DoDragDrop(e.Item, DragDropEffects.Move);
+                if (!(e.Item is LinkNode draggedNode) || draggedNode.IsBaseNode || draggedNode.Parent == null)
+                {
+                    return;
+                }
+                Tree.DoDragDrop(draggedNode, DragDropEffects.Move);
             }
             catch (Exception ex)
             {
@@ -617,12 +765,12 @@ namespace SW2URDF.URDFExport
         {
             try
             {
-                // Retrieve the client coordinates of the mouse position.
                 Point targetPoint = Tree.PointToClient(new Point(e.X, e.Y));
-
-                // Select the node at the mouse position.
-                Tree.SelectedNode = Tree.GetNodeAt(targetPoint);
-                e.Effect = DragDropEffects.Move;
+                LinkNode targetNode = Tree.GetNodeAt(targetPoint) as LinkNode ?? Tree.TopNode as LinkNode;
+                LinkNode draggedNode = e.Data.GetData(typeof(LinkNode)) as LinkNode;
+                e.Effect = IsValidTreeDragDrop(draggedNode, targetNode)
+                    ? DragDropEffects.Move
+                    : DragDropEffects.None;
             }
             catch (Exception ex)
             {
@@ -637,12 +785,12 @@ namespace SW2URDF.URDFExport
         {
             try
             {
-                // Retrieve the client coordinates of the mouse position.
                 Point targetPoint = Tree.PointToClient(new Point(e.X, e.Y));
-
-                // Select the node at the mouse position.
-                Tree.SelectedNode = Tree.GetNodeAt(targetPoint);
-                e.Effect = DragDropEffects.Move;
+                LinkNode targetNode = Tree.GetNodeAt(targetPoint) as LinkNode ?? Tree.TopNode as LinkNode;
+                LinkNode draggedNode = e.Data.GetData(typeof(LinkNode)) as LinkNode;
+                e.Effect = IsValidTreeDragDrop(draggedNode, targetNode)
+                    ? DragDropEffects.Move
+                    : DragDropEffects.None;
             }
             catch (Exception ex)
             {
@@ -658,19 +806,16 @@ namespace SW2URDF.URDFExport
             // Retrieve the client coordinates of the drop location.
             Point point = Tree.PointToClient(new Point(e.X, e.Y));
 
-            // Retrieve the node at the drop location.
-            LinkNode targetNode = (LinkNode)Tree.GetNodeAt(point);
+            // Retrieve the node at the drop location, falling back to root BEFORE validation.
+            LinkNode targetNode = Tree.GetNodeAt(point) as LinkNode ?? Tree.TopNode as LinkNode;
 
-            LinkNode draggedNode = (LinkNode)e.Data.GetData(typeof(LinkNode));
+            LinkNode draggedNode = e.Data.GetData(typeof(LinkNode)) as LinkNode;
 
             // Check if the move is valid, if not then we won't do anything
-            if (draggedNode == null || draggedNode == targetNode || draggedNode.TreeView != Tree)
+            if (!IsValidTreeDragDrop(draggedNode, targetNode))
             {
                 return;
             }
-
-            // If the it was dropped into the box itself, but not onto an actual node
-            targetNode = targetNode ?? (LinkNode)Tree.TopNode;
 
             draggedNode.Remove();
             targetNode.Nodes.Add(draggedNode);
@@ -754,7 +899,7 @@ namespace SW2URDF.URDFExport
             tip = "Enter the name of the joint";
             options = (int)swAddControlOptions_e.swControlOptions_Visible;
             PMTextBoxJointName = (PropertyManagerPageTextbox)PMGroup.AddControl2(
-                TextBoxLinkNameID, (short)(controlType), caption, (short)alignment, (int)options, tip);
+                TextBoxJointNameID, (short)(controlType), caption, (short)alignment, (int)options, tip);
 
             //Create the global origin coordinate sys label
             controlType = (int)swPropertyManagerPageControlType_e.swControlType_Label;
@@ -812,7 +957,7 @@ namespace SW2URDF.URDFExport
             alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_Indent;
             options = (int)swAddControlOptions_e.swControlOptions_Visible;
             PMComboBoxAxes = (PropertyManagerPageCombobox)PMGroup.AddControl2(
-                ComboBoxCoordSysID, (short)controlType, caption, (short)alignment, (int)options, tip);
+                ComboBoxAxesID, (short)controlType, caption, (short)alignment, (int)options, tip);
             PMComboBoxAxes.Style =
                 (int)swPropMgrPageComboBoxStyle_e.swPropMgrPageComboBoxStyle_EditBoxReadOnly;
 
@@ -823,7 +968,7 @@ namespace SW2URDF.URDFExport
             alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_LeftEdge;
             options = (int)swAddControlOptions_e.swControlOptions_Visible;
             PMLabelJointType = (PropertyManagerPageLabel)PMGroup.AddControl2(
-                LabelAxesID, (short)controlType, caption, (short)alignment, (int)options, tip);
+                LabelJointTypeID, (short)controlType, caption, (short)alignment, (int)options, tip);
 
             // Create pull down menu for joint type
             controlType = (int)swPropertyManagerPageControlType_e.swControlType_Combobox;
@@ -832,7 +977,7 @@ namespace SW2URDF.URDFExport
             alignment = (int)swPropertyManagerPageControlLeftAlign_e.swControlAlign_Indent;
             options = (int)swAddControlOptions_e.swControlOptions_Visible;
             PMComboBoxJointType = (PropertyManagerPageCombobox)PMGroup.AddControl2(
-                ComboBoxCoordSysID, (short)controlType, caption, (short)alignment, (int)options, tip);
+                ComboBoxJointTypeID, (short)controlType, caption, (short)alignment, (int)options, tip);
             PMComboBoxJointType.Style =
                 (int)swPropMgrPageComboBoxStyle_e.swPropMgrPageComboBoxStyle_EditBoxReadOnly;
             PMComboBoxJointType.AddItems(new string[] {
@@ -959,12 +1104,13 @@ namespace SW2URDF.URDFExport
                 (int)swAddControlOptions_e.swControlOptions_Enabled;
             PMTree = PMPage.AddControl2(dotNetTree,
                 (short)swPropertyManagerPageControlType_e.swControlType_WindowFromHandle, caption, 0, (int)options, "");
-            PMTree.Height = 163;
             Tree = new TreeView
             {
                 Height = 163,
                 Visible = true
             };
+            fontRegular = new Font(Tree.Font, FontStyle.Regular);
+            fontBold = new Font(Tree.Font, FontStyle.Bold);
 
             Tree.AfterSelect += new TreeViewEventHandler(TreeAfterSelect);
             Tree.NodeMouseClick += new TreeNodeMouseClickEventHandler(TreeNodeMouseClick);
@@ -973,8 +1119,16 @@ namespace SW2URDF.URDFExport
             Tree.DragOver += new DragEventHandler(TreeDragOver);
             Tree.DragEnter += new DragEventHandler(TreeDragEnter);
             Tree.ItemDrag += new ItemDragEventHandler(TreeItemDrag);
-            Tree.AllowDrop = true;
             PMTree.SetWindowHandlex64(Tree.Handle.ToInt64());
+            PMTree.Height = PixelsToDialogUnits(Tree.Height);
+            try
+            {
+                Tree.AllowDrop = true;
+            }
+            catch (Exception ex)
+            {
+                logger.Warn("Failed to enable AllowDrop on PropertyManager TreeView", ex);
+            }
 
             ToolStripMenuItem addChild = new ToolStripMenuItem();
             ToolStripMenuItem removeChild = new ToolStripMenuItem();
@@ -1139,8 +1293,55 @@ namespace SW2URDF.URDFExport
 
         void IPropertyManagerPage2Handler9.AfterClose()
         {
-            logger.Info("AfterClose called. This method no longer throws an Exception. It just " +
-                "silently does nothing. Ok, except for this logging message");
+            try
+            {
+                bool shouldExport = pendingExport;
+                LinkNode baseNode = pendingExportBaseNode;
+                pendingExport = false;
+                pendingExportBaseNode = null;
+
+                if (shouldExport && baseNode != null && Tree != null && !Tree.IsDisposed)
+                {
+                    automaticallySwitched = true;
+                    Tree.Nodes.Remove(baseNode);
+                }
+
+                if (Tree != null)
+                {
+                    Tree.AfterSelect -= TreeAfterSelect;
+                    Tree.NodeMouseClick -= TreeNodeMouseClick;
+                    Tree.KeyDown -= TreeKeyDown;
+                    Tree.DragDrop -= TreeDragDrop;
+                    Tree.DragOver -= TreeDragOver;
+                    Tree.DragEnter -= TreeDragEnter;
+                    Tree.ItemDrag -= TreeItemDrag;
+                    Tree.Dispose();
+                    Tree = null;
+                }
+
+                docMenu?.Dispose();
+                fontRegular?.Dispose();
+                fontRegular = null;
+                fontBold?.Dispose();
+                fontBold = null;
+
+                if (shouldExport && baseNode != null)
+                {
+                    bool exportSuccess = Exporter.CreateRobotFromTreeView(baseNode);
+                    if (exportSuccess)
+                    {
+                        AssemblyExportForm exportForm = new AssemblyExportForm(swApp, baseNode, Exporter);
+                        exportForm.Exporter = Exporter;
+                        exportForm.Show();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error("Exception caught on AfterClose", ex);
+                MessageBox.Show("There was a problem after closing the property manager: \n\"" +
+                    ex.Message + "\"\nEmail your maintainer with the log file found at " + Logger.GetFileName());
+            }
         }
 
         int IPropertyManagerPage2Handler9.OnActiveXControlCreated(int Id, bool Status)

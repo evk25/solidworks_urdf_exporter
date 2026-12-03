@@ -47,6 +47,10 @@ namespace SW2URDF.URDFExport
         // adds the context menu (right-click menu) to the node
         public void AddDocMenu(LinkNode node)
         {
+            if (node == null)
+            {
+                return;
+            }
             node.ContextMenuStrip = docMenu;
             foreach (LinkNode child in node.Nodes)
             {
@@ -57,8 +61,16 @@ namespace SW2URDF.URDFExport
         // Populates the combo box with feature names
         private void FillComboBox(PropertyManagerPageCombobox box, List<string> featureNames)
         {
+            if (box == null)
+            {
+                return;
+            }
             box.Clear();
             box.AddItems("Automatically Generate");
+            if (featureNames == null)
+            {
+                return;
+            }
             foreach (string name in featureNames)
             {
                 box.AddItems(name);
@@ -70,22 +82,34 @@ namespace SW2URDF.URDFExport
         // the current number of items in the menu
         private void SelectComboBox(PropertyManagerPageCombobox box, string item)
         {
-            short i = 0;
-            string itemtext = "nothing";
+            if (box == null)
+            {
+                return;
+            }
+            if (string.IsNullOrEmpty(item))
+            {
+                box.CurrentSelection = -1;
+                return;
+            }
+
             box.CurrentSelection = 0;
 
             // Cycles through the menu items until it finds what its looking for, it finds
             // blank strings, or itemtext is null
-            while (!string.IsNullOrWhiteSpace(itemtext) && itemtext != item)
+            for (short i = 0; i < 10000; i++)
             {
-                // Gets the item text at index in a pull-down menu. No way to now how many
+                // Gets the item text at index in a pull-down menu. No way to know how many
                 // items are in the combobox
-                itemtext = box.get_ItemText(i);
+                string itemtext = box.get_ItemText(i);
+                if (string.IsNullOrEmpty(itemtext))
+                {
+                    break;
+                }
                 if (itemtext == item)
                 {
                     box.CurrentSelection = i;
+                    break;
                 }
-                i++;
             }
         }
 
@@ -102,24 +126,48 @@ namespace SW2URDF.URDFExport
             }
         }
 
-        // Determines how many nodes need to be built, and they are added to the current node
-        private void CreateNewNodes(LinkNode CurrentlySelectedNode)
+        private int PixelsToDialogUnits(int pixelHeight)
         {
-            int nodesToBuild = (int)PMNumberBoxChildCount.Value - CurrentlySelectedNode.Nodes.Count;
-            CreateNewNodes(CurrentlySelectedNode, nodesToBuild);
+            float dpiY = 96f;
+            float fontLineHeight = 13f;
+            if (Tree != null && !Tree.IsDisposed)
+            {
+                try
+                {
+                    using (Graphics g = Tree.CreateGraphics())
+                    {
+                        if (g.DpiY > 0)
+                        {
+                            dpiY = g.DpiY;
+                        }
+                        if (Tree.Font != null)
+                        {
+                            float measured = Tree.Font.GetHeight(g);
+                            if (measured > 0)
+                            {
+                                fontLineHeight = measured;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn("Could not measure DPI for PropertyManager TreeView", ex);
+                }
+            }
+            if (fontLineHeight <= 0)
+            {
+                fontLineHeight = 13f * (dpiY / 96f);
+            }
+            int dialogUnits = (int)Math.Ceiling(pixelHeight * 8.0 / fontLineHeight);
+            return Math.Max(1, dialogUnits);
         }
 
-        // Adds the number of empty nodes to the currently active node
-        private void CreateNewNodes(LinkNode currentNode, int number)
+        private void UpdateTreeHeight()
         {
-            for (int i = 0; i < number; i++)
+            if (Tree == null || Tree.IsDisposed)
             {
-                LinkNode node = CreateEmptyNode(currentNode);
-                currentNode.Nodes.Add(node);
-            }
-            for (int i = 0; i < -number; i++)
-            {
-                currentNode.Nodes.RemoveAt(currentNode.Nodes.Count - 1);
+                return;
             }
             int itemsCount = CommonSwOperations.GetCount(Tree.Nodes);
             int itemHeight = 1 + itemsCount * Tree.ItemHeight;
@@ -128,7 +176,45 @@ namespace SW2URDF.URDFExport
 
             int height = MathOps.Envelope(itemHeight, min, max);
             Tree.Height = height;
-            PMTree.Height = height;
+            if (PMTree != null)
+            {
+                PMTree.Height = PixelsToDialogUnits(height);
+            }
+        }
+
+        // Determines how many nodes need to be built, and they are added to the current node
+        private void CreateNewNodes(LinkNode CurrentlySelectedNode)
+        {
+            if (CurrentlySelectedNode == null || PMNumberBoxChildCount == null)
+            {
+                return;
+            }
+            int nodesToBuild = (int)PMNumberBoxChildCount.Value - CurrentlySelectedNode.Nodes.Count;
+            CreateNewNodes(CurrentlySelectedNode, nodesToBuild);
+        }
+
+        // Adds the number of empty nodes to the currently active node
+        private void CreateNewNodes(LinkNode currentNode, int number)
+        {
+            if (currentNode == null || Tree == null)
+            {
+                return;
+            }
+            for (int i = 0; i < number; i++)
+            {
+                LinkNode node = CreateEmptyNode(currentNode);
+                currentNode.Nodes.Add(node);
+            }
+            for (int i = 0; i < -number && currentNode.Nodes.Count > 0; i++)
+            {
+                LinkNode removed = (LinkNode)currentNode.Nodes[currentNode.Nodes.Count - 1];
+                if (previouslySelectedNode == removed || IsAncestor(removed, previouslySelectedNode))
+                {
+                    previouslySelectedNode = null;
+                }
+                currentNode.Nodes.RemoveAt(currentNode.Nodes.Count - 1);
+            }
+            UpdateTreeHeight();
             currentNode.ExpandAll();
         }
 
@@ -136,10 +222,20 @@ namespace SW2URDF.URDFExport
         // method saves the previously active node and fills in the property mananger with the new one
         public void SwitchActiveNodes(LinkNode node)
         {
+            if (node == null || Tree == null)
+            {
+                return;
+            }
             SaveActiveNode();
 
-            Font fontRegular = new Font(Tree.Font, FontStyle.Regular);
-            Font fontBold = new Font(Tree.Font, FontStyle.Bold);
+            if (fontRegular == null)
+            {
+                fontRegular = new Font(Tree.Font, FontStyle.Regular);
+            }
+            if (fontBold == null)
+            {
+                fontBold = new Font(Tree.Font, FontStyle.Bold);
+            }
             if (previouslySelectedNode != null)
             {
                 previouslySelectedNode.NodeFont = fontRegular;
@@ -164,6 +260,11 @@ namespace SW2URDF.URDFExport
         // Returns the node if one is found otherwise it returns null.
         public LinkNode FindNextLinkToVisit(TreeView tree)
         {
+            if (tree == null || tree.Nodes.Count == 0)
+            {
+                return null;
+            }
+
             // First check if SelectedNode has any nodes to visit
             if (tree.SelectedNode != null)
             {
@@ -181,28 +282,26 @@ namespace SW2URDF.URDFExport
         // Finds the next incomplete node and returns that
         public LinkNode FindNextLinkToVisit(LinkNode nodeToCheck)
         {
-            if (nodeToCheck.Link.isIncomplete)
+            if (nodeToCheck == null)
+            {
+                return null;
+            }
+            if (nodeToCheck.Link != null && nodeToCheck.Link.isIncomplete)
             {
                 return nodeToCheck;
             }
             foreach (LinkNode node in nodeToCheck.Nodes)
             {
-                return FindNextLinkToVisit(node);
+                LinkNode found = FindNextLinkToVisit(node);
+                if (found != null)
+                {
+                    return found;
+                }
             }
             return null;
         }
 
-        private void CheckNodeInertialComplete(LinkNode node)
-        {
-            if (node.Nodes.Count > 0 && node.Link.SWComponents.Count == 0)
-            {
-                node.IsIncomplete = true;
-                node.WhyIncomplete +=
-                    "        Links with children cannot be empty. Select its associated components\r\n";
-            }
-        }
-
-        private void CheckNodeVisualComplete(LinkNode node)
+        private void CheckNodeComponentsComplete(LinkNode node)
         {
             if (node.Nodes.Count > 0 && node.Link.SWComponents.Count == 0)
             {
@@ -214,6 +313,10 @@ namespace SW2URDF.URDFExport
 
         private void CheckNodeJointComplete(LinkNode node)
         {
+            if (node == null || node.IsBaseNode)
+            {
+                return;
+            }
             if (node.Link.SWComponents.Count == 0 && node.Link.Joint.CoordinateSystemName == "Automatically Generate")
             {
                 node.IsIncomplete = true;
@@ -230,7 +333,7 @@ namespace SW2URDF.URDFExport
                     "        without components. Either select an axis or at least one component.";
             }
 
-            if (node.Link.SWComponents.Count == 0 && node.Link.Joint.Type == "Automatically Generate")
+            if (node.Link.SWComponents.Count == 0 && node.Link.Joint.Type == "Automatically Detect")
             {
                 node.IsIncomplete = true;
                 node.WhyIncomplete +=
@@ -242,6 +345,10 @@ namespace SW2URDF.URDFExport
         //Sets the node's isIncomplete flag if the node has key items that need to be completed
         public void CheckNodeComplete(LinkNode node)
         {
+            if (node == null || node.Link == null)
+            {
+                return;
+            }
             node.WhyIncomplete = "";
             node.IsIncomplete = false;
             if (String.IsNullOrWhiteSpace(node.Link.Name))
@@ -255,19 +362,29 @@ namespace SW2URDF.URDFExport
                 node.WhyIncomplete += "        Joint name is empty. Fill in a unique joint name\r\n";
             }
 
-            CheckNodeInertialComplete(node);
-            CheckNodeVisualComplete(node);
+            CheckNodeComponentsComplete(node);
             CheckNodeJointComplete(node);
         }
 
         private void CheckModelDocsExist(LinkNode node, List<string> problemComponents)
         {
-            foreach (Component2 component in node.Link.SWComponents)
+            if (node == null || node.Link == null || problemComponents == null)
             {
-                ModelDoc2 doc = component.GetModelDoc2();
-                if (doc == null)
+                return;
+            }
+            if (node.Link.SWComponents != null)
+            {
+                foreach (Component2 component in node.Link.SWComponents)
                 {
-                    problemComponents.Add(component.Name2);
+                    if (component == null)
+                    {
+                        continue;
+                    }
+                    ModelDoc2 doc = component.GetModelDoc2();
+                    if (doc == null)
+                    {
+                        problemComponents.Add(component.Name2);
+                    }
                 }
             }
 
@@ -280,6 +397,10 @@ namespace SW2URDF.URDFExport
         //Recursive function to iterate though nodes and build a message containing those that are incomplete
         public string CheckNodesComplete(LinkNode node, string incompleteNodes)
         {
+            if (node == null)
+            {
+                return incompleteNodes;
+            }
             // Determine if the node is incomplete
             CheckNodeComplete(node);
             if (node.IsIncomplete)
@@ -298,6 +419,10 @@ namespace SW2URDF.URDFExport
         //Finds all the nodes in a TreeView that need to be completed before exporting
         public bool CheckNodesComplete(TreeView tree)
         {
+            if (tree == null || tree.Nodes.Count == 0)
+            {
+                return false;
+            }
             //Calls the recursive function starting with the base_link node and retrieves a string
             // identifying the incomplete nodes
             string incompleteNodes = CheckNodesComplete((LinkNode)tree.Nodes[0], "");
@@ -374,13 +499,14 @@ namespace SW2URDF.URDFExport
             CommonSwOperations.SelectComponents(ActiveSWModel, node.Link.SWComponents, true, PMSelection.Mark);
 
             //Setting joint properties
-            if (!node.IsBaseNode && node.Parent != null)
+            bool isChildLink = !node.IsBaseNode && node.Parent != null;
+            if (isChildLink)
             {
                 //Combobox needs to be blanked before de-activating
                 SelectComboBox(PMComboBoxGlobalCoordsys, "");
 
                 //Labels need to be activated before changing them
-                EnableControls(!node.IsBaseNode);
+                EnableControls(isChildLink);
                 PMTextBoxJointName.Text = node.Link.Joint.Name;
                 PMLabelParentLink.Caption = node.Parent.Name;
 
@@ -401,7 +527,7 @@ namespace SW2URDF.URDFExport
                 SelectComboBox(PMComboBoxJointType, "");
 
                 //Activate controls before changing them
-                EnableControls(!node.IsBaseNode);
+                EnableControls(isChildLink);
                 FillComboBox(PMComboBoxGlobalCoordsys, Exporter.GetRefCoordinateSystems());
                 SelectComboBox(PMComboBoxGlobalCoordsys, node.Link.Joint.CoordinateSystemName);
             }
@@ -450,9 +576,14 @@ namespace SW2URDF.URDFExport
         //Populates the TreeView with the organized links from the robot
         public void FillTreeViewFromRobot(Robot robot)
         {
+            if (Tree == null || robot?.BaseLink == null)
+            {
+                return;
+            }
             Tree.Nodes.Clear();
             LinkNode baseNode = new LinkNode();
             Link baseLink = robot.BaseLink;
+            baseNode.IsBaseNode = true;
             baseNode.Name = baseLink.Name;
             baseNode.Text = baseLink.Name;
             baseNode.Link = baseLink;
@@ -462,6 +593,7 @@ namespace SW2URDF.URDFExport
             {
                 baseNode.Nodes.Add(CreateLinkNodeFromLink(child));
             }
+            baseNode.Link.Children.Clear();
             Tree.Nodes.Add(baseNode);
             Tree.ExpandAll();
         }
@@ -491,6 +623,10 @@ namespace SW2URDF.URDFExport
         /// <returns>bool representing success of load. If false, PMPage should not open</returns>
         public bool LoadConfigTree()
         {
+            if (!IsInitialized || ActiveSWModel == null || Tree == null)
+            {
+                return false;
+            }
             LinkNode baseNode = ConfigurationSerialization.LoadBaseNodeFromModel(ActiveSWModel, out bool abortProcess);
 
             if (abortProcess)
@@ -544,14 +680,21 @@ namespace SW2URDF.URDFExport
 
         public void MoveComponentsToFolder(LinkNode node)
         {
+            if (ActiveSWModel == null || node == null)
+            {
+                return;
+            }
             bool needToCreateFolder = true;
             Object[] objects = ActiveSWModel.FeatureManager.GetFeatures(true);
-            foreach (Object obj in objects)
+            if (objects != null)
             {
-                Feature feat = (Feature)obj;
-                if (feat.Name == "URDF Export Items")
+                foreach (Object obj in objects)
                 {
-                    needToCreateFolder = false;
+                    if (obj is Feature feat && feat.Name == "URDF Export Items")
+                    {
+                        needToCreateFolder = false;
+                        break;
+                    }
                 }
             }
             ActiveSWModel.ClearSelection2(true);
@@ -562,7 +705,10 @@ namespace SW2URDF.URDFExport
                 Feature folderFeature =
                     ActiveSWModel.FeatureManager.InsertFeatureTreeFolder2(
                         (int)swFeatureTreeFolderType_e.swFeatureTreeFolder_Containing);
-                folderFeature.Name = "URDF Export Items";
+                if (folderFeature != null)
+                {
+                    folderFeature.Name = "URDF Export Items";
+                }
             }
             ActiveSWModel.Extension.SelectByID2
                 ("URDF Reference", "SKETCH", 0, 0, 0, true, 0, null, 0);
@@ -576,9 +722,16 @@ namespace SW2URDF.URDFExport
 
         public void SelectFeatures(LinkNode node)
         {
-            ActiveSWModel.Extension.SelectByID2(
-                node.Link.Joint.CoordinateSystemName, "COORDSYS", 0, 0, 0, true, -1, null, 0);
-            if (node.Link.Joint.AxisName != "None")
+            if (ActiveSWModel == null || node == null || node.Link == null || node.Link.Joint == null)
+            {
+                return;
+            }
+            if (!string.IsNullOrWhiteSpace(node.Link.Joint.CoordinateSystemName))
+            {
+                ActiveSWModel.Extension.SelectByID2(
+                    node.Link.Joint.CoordinateSystemName, "COORDSYS", 0, 0, 0, true, -1, null, 0);
+            }
+            if (!string.IsNullOrWhiteSpace(node.Link.Joint.AxisName) && node.Link.Joint.AxisName != "None")
             {
                 ActiveSWModel.Extension.SelectByID2(
                     node.Link.Joint.AxisName, "AXIS", 0, 0, 0, true, -1, null, 0);
@@ -591,6 +744,10 @@ namespace SW2URDF.URDFExport
 
         public void CheckIfLinkNamesAreUnique(LinkNode node, string linkName, List<string> conflict)
         {
+            if (node == null || node.Link == null || conflict == null)
+            {
+                return;
+            }
             if (node.Link.Name == linkName)
             {
                 conflict.Add(node.Link.Name);
@@ -604,13 +761,17 @@ namespace SW2URDF.URDFExport
 
         public void CheckIfJointNamesAreUnique(LinkNode node, string jointName, List<string> conflict)
         {
-            if (node.Link.Joint.Name == jointName)
+            if (node == null || node.Link == null || node.Link.Joint == null || conflict == null)
+            {
+                return;
+            }
+            if (!node.IsBaseNode && node.Link.Joint.Name == jointName)
             {
                 conflict.Add(node.Link.Joint.Name);
             }
             foreach (LinkNode child in node.Nodes)
             {
-                CheckIfLinkNamesAreUnique(child, jointName, conflict);
+                CheckIfJointNamesAreUnique(child, jointName, conflict);
             }
         }
 
@@ -677,21 +838,29 @@ namespace SW2URDF.URDFExport
         public void CheckIfLinkNamesAreUnique(
             LinkNode basenode, LinkNode currentNode, List<List<string>> conflicts)
         {
+            if (basenode == null || currentNode == null || currentNode.Link == null || conflicts == null)
+            {
+                return;
+            }
             List<string> conflict = new List<string>();
 
             //Finds the conflicts of the currentNode with all the other nodes
             CheckIfLinkNamesAreUnique(basenode, currentNode.Link.Name, conflict);
             bool alreadyExists = false;
-            foreach (List<string> existingConflict in conflicts)
+            if (conflict.Count > 0)
             {
-                if (existingConflict.Contains(conflict[0]))
+                foreach (List<string> existingConflict in conflicts)
                 {
-                    alreadyExists = true;
+                    if (existingConflict.Contains(conflict[0]))
+                    {
+                        alreadyExists = true;
+                        break;
+                    }
                 }
-            }
-            if (!alreadyExists)
-            {
-                conflicts.Add(conflict);
+                if (!alreadyExists)
+                {
+                    conflicts.Add(conflict);
+                }
             }
             foreach (LinkNode child in currentNode.Nodes)
             {
@@ -704,22 +873,33 @@ namespace SW2URDF.URDFExport
         public void CheckIfJointNamesAreUnique(
             LinkNode basenode, LinkNode currentNode, List<List<string>> conflicts)
         {
-            List<string> conflict = new List<string>();
-
-            //Finds the conflicts of the currentNode with all the other nodes
-            CheckIfJointNamesAreUnique(basenode, currentNode.Link.Joint.Name, conflict);
-            bool alreadyExists = false;
-            foreach (List<string> existingConflict in conflicts)
+            if (basenode == null || currentNode == null || currentNode.Link == null || conflicts == null)
             {
-                if (conflict.Count > 0 && existingConflict.Contains(conflict[0]))
-                {
-                    alreadyExists = true;
-                }
+                return;
             }
-
-            if (!alreadyExists)
+            if (!currentNode.IsBaseNode && currentNode.Link.Joint != null)
             {
-                conflicts.Add(conflict);
+                List<string> conflict = new List<string>();
+
+                //Finds the conflicts of the currentNode with all the other nodes
+                CheckIfJointNamesAreUnique(basenode, currentNode.Link.Joint.Name, conflict);
+                bool alreadyExists = false;
+                if (conflict.Count > 0)
+                {
+                    foreach (List<string> existingConflict in conflicts)
+                    {
+                        if (existingConflict.Contains(conflict[0]))
+                        {
+                            alreadyExists = true;
+                            break;
+                        }
+                    }
+
+                    if (!alreadyExists)
+                    {
+                        conflicts.Add(conflict);
+                    }
+                }
             }
             foreach (LinkNode child in currentNode.Nodes)
             {
