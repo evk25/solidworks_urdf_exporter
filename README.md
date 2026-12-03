@@ -67,8 +67,9 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 | **1. SDK-Style `.NET 4.8` Build & Packaging** | `0b54303`, `658c9d4`, `c2c13da` | Independent build/installer modernization (`dotnet build` support, SW26 `api\redist` interops). |
 | **2. Core Math, Utilities & Legacy Loading** | `b783d4a`, `71fb294` | Independent fixes to `MathOPS`, `Logger`, `Version`, and `SerialNode`. |
 | **3. URDF Model, XML/ROS Writers, CSV & Package Generation** | `64e6739`, `2ed4e5d`, `8b32adf`, `0e330cc`, `357af42`, `9c65884` | `64e6739` introduces `Inertia.SetInertiaTensor` (used by `50d4896`). |
-| **4. Export Pipeline, Sub-Assembly STLs, Inertials & Joint Axes** | `690c2db`, `50d4896`, `07c09ee`, `6a9a1ac` | `50d4896` depends on `64e6739` (`SetInertiaTensor`) and `690c2db` (`ExpandComponentsWithDescendants`); `07c09ee` and `6a9a1ac` refine `ExportHelperExtension.cs`. |
+| **4. Export Pipeline, Sub-Assembly STLs, Inertials & Joint Axes** | `690c2db`, `50d4896`, `07c09ee`, `6a9a1ac`, `49ce6d7` | `50d4896` depends on `64e6739` (`SetInertiaTensor`) and `690c2db` (`ExpandComponentsWithDescendants`); `07c09ee`, `6a9a1ac`, and `49ce6d7` refine inertials and joint axes. |
 | **5. SolidWorks Add-in, PropertyManager, WinForms & WPF Merge UI** | `fbcc844`, `0353472`, `7a6690e`, `a9abefb` | UI, PropertyManager lifecycle, lightweight component resolution, and SW26 `DestroyNotify2` event updates. |
+| **6. Dedicated Collision Mesh Selection (`*_collision.STL`)** | `cf67d05` | Optional per-link Collision Components selector in PropertyManager + separate collision mesh export (builds on `50d4896` and `7a6690e`). |
 
 ---
 
@@ -172,4 +173,15 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 #### 19. `6a9a1ac` — `fix(export): orient localized joint axes along positive coordinate axis (+Z right-hand rule)`
 - **Files:** `SW2URDF/URDFExport/ExportHelperExtension.cs`
 - Orients localized joint axes in `LocalizeAxis()` so the dominant coordinate component (prioritizing `+Z`) is positive, preventing arbitrary `±` sign flips caused by undirected SolidWorks `RefAxis` start/end parameterization and ensuring joints follow the right-hand rule around `+Z`.
+
+#### 20. `49ce6d7` — `fix(urdf,export): omit inertial element on zero-body links unless explicitly specified`
+- **Files:** `SW2URDF/URDF/{Inertial,Inertia,Mass,Origin}.cs`, `SW2URDF/URDFExport/ExportHelperExtension.cs`, `SW2URDF/UI/AssemblyExportFormExtension.cs`
+- Unsets `Link.Inertial` when a link has no visible solid bodies or is a fixed frame, leaving Preview inertial textboxes blank by default and omitting `<inertial>` from exported URDF XML.
+- Preserves explicit user overrides in the Preview dialog (including typing `"0"`), filling any remaining blank inertial sub-fields with `0.0` so required URDF attributes remain valid.
+
+#### 21. `cf67d05` — `feat(export): add optional Collision Components selector for separate collision meshes`
+- **Files:** `SW2URDF/URDF/Link.cs`, `SW2URDF/URDFExport/CSV/ContextToColumns.cs`, `SW2URDF/URDFExport/CommonSwOperations.cs`, `SW2URDF/URDFExport/ExportPropertyManager.cs`, `SW2URDF/URDFExport/ExportPropertyManagerExtension.cs`, `SW2URDF/URDFExport/ExportHelper.cs`
+- Adds an optional **Collision Components** selection box (`Mark = 2`, secondary highlight color) to the PropertyManager below **Link Components (Visual & Inertial)** (`Mark = 1`).
+- Persists `SWComponentPIDsCollision` on `Link` (backward-compatible with existing saved assembly configurations) and exports `SW Collision Components` in CSV files.
+- Exports dedicated `meshes/<link>_collision.STL` (or `.3dxml`) files when collision components are selected—temporarily showing even CAD-hidden collider parts during export—while falling back to reusing the `<visual>` mesh whenever left empty.
 
