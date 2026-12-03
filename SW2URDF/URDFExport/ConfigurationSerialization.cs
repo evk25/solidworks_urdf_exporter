@@ -6,6 +6,7 @@ using SW2URDF.Utilities;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Windows.Forms;
@@ -25,6 +26,8 @@ namespace SW2URDF.URDFExport
     public static class ConfigurationSerialization
     {
         private static readonly log4net.ILog logger = Logger.GetLogger();
+        private static readonly Dictionary<string, AttributeDef> RegisteredAttributeDefs =
+            new Dictionary<string, AttributeDef>();
 
         /// <summary>
         /// Current Serialization version
@@ -78,7 +81,7 @@ namespace SW2URDF.URDFExport
                 basenode = LoadConfigFromStringXML(data);
             }
 
-            error = false;
+            error = !string.IsNullOrWhiteSpace(data) && basenode == null;
             return basenode;
         }
 
@@ -92,6 +95,11 @@ namespace SW2URDF.URDFExport
         ///  and overwrite any existing data</param>
         public static void SaveConfigTreeXML(SldWorks swApp, ModelDoc2 model, LinkNode BaseNode, bool warnUser)
         {
+            if (BaseNode == null)
+            {
+                return;
+            }
+
             string oldData = GetConfigTreeData(model, out double version);
             if (oldData.Length > 0 && version < SerializationVersion)
             {
@@ -103,7 +111,7 @@ namespace SW2URDF.URDFExport
             }
 
             string newData = SerializeToString(BaseNode);
-            if (BaseNode != null && string.IsNullOrEmpty(newData))
+            if (string.IsNullOrEmpty(newData))
             {
                 MessageBox.Show("Serializing this link failed. Please email your maintainer with your SW assembly.");
                 return;
@@ -131,10 +139,13 @@ namespace SW2URDF.URDFExport
         /// <param name="node">TreeView LinkNode to save properties of to its URDF Link</param>
         private static void SavePropertiesLinkNodeToLink(LinkNode node)
         {
+            if (node == null)
+            {
+                return;
+            }
             if (node.Link == null)
             {
                 node.Link = new Link();
-                return;
             }
 
             node.Link.Name = node.Name;
@@ -153,6 +164,10 @@ namespace SW2URDF.URDFExport
         /// <returns>A string serialized utilizing DataContract serialization XML scheme</returns>
         private static string SerializeToString(LinkNode node)
         {
+            if (node == null)
+            {
+                return "";
+            }
             SavePropertiesLinkNodeToLink(node);
             Link link = node.UpdateLinkTree(null);
             string data = "";
@@ -165,7 +180,7 @@ namespace SW2URDF.URDFExport
                 {
                     ser.WriteObject(stream, link);
                     stream.Flush();
-                    data = Encoding.ASCII.GetString(stream.GetBuffer(), 0, (int)stream.Position);
+                    data = Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Position);
                 }
                 catch (SerializationException e)
                 {
@@ -185,7 +200,7 @@ namespace SW2URDF.URDFExport
             LinkNode baseNode = null;
             if (!string.IsNullOrWhiteSpace(data))
             {
-                using (MemoryStream stream = new MemoryStream(Encoding.ASCII.GetBytes(data)))
+                using (MemoryStream stream = new MemoryStream(Encoding.UTF8.GetBytes(data)))
                 {
                     DataContractSerializer ser =
                         new DataContractSerializer(typeof(Link));
@@ -193,12 +208,14 @@ namespace SW2URDF.URDFExport
                     try
                     {
                         Link link = (Link)ser.ReadObject(stream);
-
-                        // By copying this link, we can ensure that all non-serialized properties are setup correctly
-                        Link copy = link.Clone();
-                        baseNode = new LinkNode(copy);
+                        if (link != null)
+                        {
+                            // By copying this link, we can ensure that all non-serialized properties are setup correctly
+                            Link copy = link.Clone();
+                            baseNode = new LinkNode(copy);
+                        }
                     }
-                    catch (SerializationException e)
+                    catch (Exception e) when (e is SerializationException || e is XmlException)
                     {
                         logger.Error("Deserialization failed with exception, returning empty LinkNode", e);
                         logger.Error(data);
@@ -218,14 +235,26 @@ namespace SW2URDF.URDFExport
             LinkNode baseNode = null;
             if (!string.IsNullOrWhiteSpace(data))
             {
-                XmlSerializer serializer = new XmlSerializer(typeof(SerialNode));
-                XmlTextReader textReader = new XmlTextReader(new StringReader(data));
-                // Not reading external files, so this can set to prohibit. Resolves CA3075
-                textReader.DtdProcessing = DtdProcessing.Prohibit;
-                SerialNode sNode = (SerialNode)serializer.Deserialize(textReader);
-                textReader.Close();
-
-                baseNode = sNode.BuildLinkNodeFromSerialNode();
+                try
+                {
+                    XmlSerializer serializer = new XmlSerializer(typeof(SerialNode));
+                    using (StringReader stringReader = new StringReader(data))
+                    using (XmlTextReader textReader = new XmlTextReader(stringReader))
+                    {
+                        // Not reading external files, so this can set to prohibit. Resolves CA3075
+                        textReader.DtdProcessing = DtdProcessing.Prohibit;
+                        SerialNode sNode = (SerialNode)serializer.Deserialize(textReader);
+                        if (sNode != null)
+                        {
+                            baseNode = sNode.BuildLinkNodeFromSerialNode();
+                        }
+                    }
+                }
+                catch (Exception e) when (e is InvalidOperationException || e is XmlException)
+                {
+                    logger.Error("Legacy XML deserialization failed with exception, returning empty LinkNode", e);
+                    logger.Error(data);
+                }
             }
             return baseNode;
         }
@@ -271,12 +300,18 @@ namespace SW2URDF.URDFExport
 
             if (swAtt != null)
             {
-                Parameter param = swAtt.GetParameter("data");
-                data = param.GetStringValue();
-                logger.Info("URDF Configuration found\n" + data);
+                Parameter dataParam = swAtt.GetParameter("data");
+                if (dataParam != null)
+                {
+                    data = dataParam.GetStringValue() ?? "";
+                    logger.Info("URDF Configuration found\n" + data);
+                }
 
-                param = swAtt.GetParameter("exporterVersion");
-                version = param.GetDoubleValue();
+                Parameter versionParam = swAtt.GetParameter("exporterVersion");
+                if (versionParam != null)
+                {
+                    version = versionParam.GetDoubleValue();
+                }
             }
 
             return data;
@@ -290,15 +325,19 @@ namespace SW2URDF.URDFExport
         /// <returns>The SolidWorks Feature if found, null otherwise</returns>
         private static Feature GetFeatureAttributeByName(ModelDoc2 model, string featName)
         {
-            Object[] objects = model.FeatureManager.GetFeatures(true);
+            Object[] objects = model.FeatureManager.GetFeatures(false);
+            if (objects == null)
+            {
+                return null;
+            }
             foreach (Object obj in objects)
             {
-                Feature feature = (Feature)obj;
-                if (feature.GetTypeName2() == "Attribute")
+                Feature feature = obj as Feature;
+                if (feature != null && feature.GetTypeName2() == "Attribute")
                 {
                     SolidWorks.Interop.sldworks.Attribute att =
-                        (SolidWorks.Interop.sldworks.Attribute)feature.GetSpecificFeature2();
-                    if (att.GetName() == featName)
+                        feature.GetSpecificFeature2() as SolidWorks.Interop.sldworks.Attribute;
+                    if (att != null && att.GetName() == featName)
                     {
                         return feature;
                     }
@@ -322,7 +361,23 @@ namespace SW2URDF.URDFExport
             {
                 return null;
             }
-            return (SolidWorks.Interop.sldworks.Attribute)feature.GetSpecificFeature2();
+            return feature.GetSpecificFeature2() as SolidWorks.Interop.sldworks.Attribute;
+        }
+
+        private static AttributeDef DefineAndRegisterSaveAttributeDef(SldWorks swApp, string name, int options)
+        {
+            AttributeDef def = swApp.DefineAttribute(name);
+            if (def == null)
+            {
+                return null;
+            }
+            def.AddParameter("data", (int)swParamType_e.swParamTypeString, 0, options);
+            def.AddParameter("name", (int)swParamType_e.swParamTypeString, 0, options);
+            def.AddParameter("date", (int)swParamType_e.swParamTypeString, 0, options);
+            def.AddParameter("exporterVersion", (int)swParamType_e.swParamTypeDouble, SerializationVersion, options);
+            def.Register();
+            RegisteredAttributeDefs[name] = def;
+            return def;
         }
 
         /// <summary>
@@ -343,25 +398,46 @@ namespace SW2URDF.URDFExport
             }
 
             int ConfigurationOptions = (int)swInConfigurationOpts_e.swAllConfiguration;
-
             int Options = 0;
-            AttributeDef saveConfigurationAttributeDef;
-            saveConfigurationAttributeDef = swApp.DefineAttribute(UrdfConfigurationSwAttributeName);
 
-            saveConfigurationAttributeDef.AddParameter(
-                "data", (int)swParamType_e.swParamTypeString, 0, Options);
-            saveConfigurationAttributeDef.AddParameter(
-                "name", (int)swParamType_e.swParamTypeString, 0, Options);
-            saveConfigurationAttributeDef.AddParameter(
-                "date", (int)swParamType_e.swParamTypeString, 0, Options);
-            saveConfigurationAttributeDef.AddParameter(
-                "exporterVersion", (int)swParamType_e.swParamTypeDouble, SerializationVersion, Options);
-            saveConfigurationAttributeDef.Register();
+            if (!RegisteredAttributeDefs.TryGetValue(name, out AttributeDef saveConfigurationAttributeDef)
+                || saveConfigurationAttributeDef == null)
+            {
+                saveConfigurationAttributeDef = DefineAndRegisterSaveAttributeDef(swApp, name, Options);
+            }
+            if (saveConfigurationAttributeDef == null)
+            {
+                logger.Error("Failed to define SolidWorks attribute definition for " + name);
+                return null;
+            }
 
-            SolidWorks.Interop.sldworks.Attribute saveExporterAttribute =
-                saveConfigurationAttributeDef.CreateInstance5(
-                    model, null, UrdfConfigurationSwAttributeName, Options, ConfigurationOptions);
+            SolidWorks.Interop.sldworks.Attribute saveExporterAttribute = null;
+            try
+            {
+                saveExporterAttribute = saveConfigurationAttributeDef.CreateInstance5(
+                    model, null, name, Options, ConfigurationOptions);
+            }
+            catch (COMException)
+            {
+                RegisteredAttributeDefs.Remove(name);
+                saveConfigurationAttributeDef = DefineAndRegisterSaveAttributeDef(swApp, name, Options);
+                if (saveConfigurationAttributeDef != null)
+                {
+                    saveExporterAttribute = saveConfigurationAttributeDef.CreateInstance5(
+                        model, null, name, Options, ConfigurationOptions);
+                }
+            }
             return saveExporterAttribute;
+        }
+
+        private static void SetAttributeStringParameter(
+            SolidWorks.Interop.sldworks.Attribute attribute, string paramName, string value, int configOptions)
+        {
+            Parameter param = attribute.GetParameter(paramName);
+            if (param != null)
+            {
+                param.SetStringValue2(value ?? "", configOptions, "");
+            }
         }
 
         /// <summary>
@@ -370,22 +446,27 @@ namespace SW2URDF.URDFExport
         /// <param name="swApp">SolidWorks Application</param>
         /// <param name="model">ModelDoc model to save data string to</param>
         /// <param name="data">string to save</param>
-        /// <param name="attributeName">Name of attribute to save to</param>
         private static void SaveDataToModelDoc(SldWorks swApp, ModelDoc2 model,
             string data)
         {
             int ConfigurationOptions = (int)swInConfigurationOpts_e.swAllConfiguration;
             SolidWorks.Interop.sldworks.Attribute saveExporterAttribute =
                 CreateSWSaveAttribute(swApp, model, UrdfConfigurationSwAttributeName);
+            if (saveExporterAttribute == null)
+            {
+                logger.Error("Failed to create SolidWorks save attribute");
+                return;
+            }
 
-            Parameter param = saveExporterAttribute.GetParameter("data");
-            param.SetStringValue2(data, ConfigurationOptions, "");
-            param = saveExporterAttribute.GetParameter("name");
-            param.SetStringValue2("config1", ConfigurationOptions, "");
-            param = saveExporterAttribute.GetParameter("date");
-            param.SetStringValue2(DateTime.Now.ToString(), ConfigurationOptions, "");
-            param = saveExporterAttribute.GetParameter("exporterVersion");
-            param.SetDoubleValue2(SerializationVersion, ConfigurationOptions, "");
+            SetAttributeStringParameter(saveExporterAttribute, "data", data, ConfigurationOptions);
+            SetAttributeStringParameter(saveExporterAttribute, "name", "config1", ConfigurationOptions);
+            SetAttributeStringParameter(saveExporterAttribute, "date", DateTime.Now.ToString(), ConfigurationOptions);
+
+            Parameter param = saveExporterAttribute.GetParameter("exporterVersion");
+            if (param != null)
+            {
+                param.SetDoubleValue2(SerializationVersion, ConfigurationOptions, "");
+            }
         }
 
         #endregion Private Methods
