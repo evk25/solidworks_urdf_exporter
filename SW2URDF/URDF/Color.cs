@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Runtime.Serialization;
 using System.Windows.Forms;
 
@@ -78,6 +80,33 @@ namespace SW2URDF.URDF
         public double[] GetColor()
         {
             return new double[] { Red, Green, Blue, Alpha };
+        }
+
+        public override void SetElementFromData(List<string> context, StringDictionary dictionary)
+        {
+            string typeName = GetType().Name;
+            List<string> updatedContext = new List<string>(context) { typeName };
+
+            double[] rgba = new double[] { 1, 1, 1, 1 };
+
+            string contextString = string.Join(".", updatedContext) + ".rgba";
+            for (int i = 0; i < rgba.Length; i++)
+            {
+                string lookupString = contextString + "." + "rgba"[i];
+                if (!dictionary.ContainsKey(lookupString))
+                {
+                    logger.Info("CSV file does not contain column for " + lookupString);
+                    continue;
+                }
+
+                object value = URDFAttribute.GetValueFromString(dictionary[lookupString]);
+                if (value != null && value.GetType() == typeof(double))
+                {
+                    rgba[i] = (double)value;
+                }
+            }
+
+            RGBAAttribute.Value = rgba;
         }
     }
 }

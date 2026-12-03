@@ -7,6 +7,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -31,8 +32,9 @@ namespace SW2URDF.URDFExport.CSV
         {
             logger.Info("Writing CSV file " + filename);
             using (StreamWriter stream = new StreamWriter(filename))
+            using (CsvWriter writer = new CsvWriter(stream))
             {
-                CsvWriter writer = new CsvWriter(stream);
+                writer.Configuration.CultureInfo = CultureInfo.InvariantCulture;
                 WriteHeaderToCSV(writer);
                 WriteLinkToCSV(writer, robot.BaseLink);
             }
@@ -51,9 +53,17 @@ namespace SW2URDF.URDFExport.CSV
                 csvParser.SetDelimiters(new string[] { "," });
 
                 string[] headers = csvParser.ReadFields();
+                if (headers == null)
+                {
+                    return new List<Link>();
+                }
                 while (!csvParser.EndOfData)
                 {
                     string[] fields = csvParser.ReadFields();
+                    if (fields == null)
+                    {
+                        continue;
+                    }
                     StringDictionary dictionary = new StringDictionary();
                     
                     int minArrayLength = Math.Min(fields.Length, headers.Length);

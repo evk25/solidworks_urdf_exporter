@@ -46,6 +46,7 @@ namespace SW2URDF.URDFExport.CSV
             {"Link.Collision.Origin.rpy.y", "Collision Yaw"},
             {"Link.Collision.Geometry.Mesh.filename","Collision Mesh Filename"},
             {"Link.Visual.Material.name","Material Name"},
+            {"Link.Visual.Material.Texture.filename", "Texture Filename"},
             {"Link.SWComponents","SW Components"},
             { "Link.CoordSysName","Coordinate System"},
             { "Link.AxisName","Axis Name"},
@@ -58,6 +59,7 @@ namespace SW2URDF.URDFExport.CSV
             { "Link.Joint.Origin.rpy.p","Joint Origin Pitch"},
             { "Link.Joint.Origin.rpy.y","Joint Origin Yaw"},
             { "Link.Joint.ParentLink.link",KeyParentLink},
+            { "Link.Joint.ChildLink.link", "Child Link"},
             { "Link.Joint.Axis.xyz.x", "Joint Axis X"},
             { "Link.Joint.Axis.xyz.y", "Joint Axis Y"},
             { "Link.Joint.Axis.xyz.z", "Joint Axis Z"},
@@ -73,6 +75,9 @@ namespace SW2URDF.URDFExport.CSV
             { "Link.Joint.SafetyController.soft_lower_limit", "Safety Soft Lower" },
             { "Link.Joint.SafetyController.k_position","Safety K Position"},
             { "Link.Joint.SafetyController.k_velocity","Safety K Velocity"},
+            { "Link.Joint.Mimic.joint", "Mimic Joint"},
+            { "Link.Joint.Mimic.multiplier", "Mimic Multiplier"},
+            { "Link.Joint.Mimic.offset", "Mimic Offset"},
         };
     }
 }

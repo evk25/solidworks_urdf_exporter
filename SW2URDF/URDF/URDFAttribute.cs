@@ -11,9 +11,9 @@ namespace SW2URDF.URDF
     public class URDFAttribute
     {
         public static readonly NumberFormatInfo URDFNumberFormat =
-            CultureInfo.CreateSpecificCulture("en-US").NumberFormat;
+            CultureInfo.InvariantCulture.NumberFormat;
 
-        public static readonly NumberStyles URDFNumberStyle = NumberStyles.Any;
+        public static readonly NumberStyles URDFNumberStyle = NumberStyles.Float;
 
         [DataMember]
         private bool IsRequired;
@@ -33,6 +33,18 @@ namespace SW2URDF.URDF
 
         public void WriteURDF(XmlWriter writer)
         {
+            if (Value == null)
+            {
+                if (IsRequired)
+                {
+                    throw new Exception("Required attribute " + AttributeType + " has null value");
+                }
+                return;
+            }
+            if (String.IsNullOrWhiteSpace(AttributeType))
+            {
+                throw new Exception("No type specified");
+            }
             string valueString = "";
             if (Value.GetType() == typeof(double[]))
             {
@@ -53,30 +65,23 @@ namespace SW2URDF.URDF
             {
                 valueString = (string)Value;
             }
-            else if (Value != null)
+            else
             {
                 throw new Exception("Unhandled object type in write attribute");
             }
-            if (IsRequired && Value == null)
-            {
-                throw new Exception("Required attribute " + AttributeType + " has null value");
-            }
-            if (String.IsNullOrWhiteSpace(AttributeType))
-            {
-                throw new Exception("No type specified");
-            }
-            if (Value != null)
-            {
-                writer.WriteAttributeString(AttributeType, valueString);
-            }
+            writer.WriteAttributeString(AttributeType, valueString);
         }
 
         public void AppendToCSVDictionary(List<string> context, OrderedDictionary dictionary)
         {
+            if (Value == null)
+            {
+                return;
+            }
             if (Value.GetType() == typeof(double[]))
             {
                 double[] values = (double[])Value;
-                for (int i = 0; i < values.Length; i++)
+                for (int i = 0; i < values.Length && i < AttributeType.Length; i++)
                 {
                     string contextString = string.Join(".", context) + "." + AttributeType + "." + AttributeType[i];
                     dictionary.Add(contextString, values[i]);
@@ -100,7 +105,7 @@ namespace SW2URDF.URDF
 
         public static object GetValueFromString(string valueStr)
         {
-            if (valueStr == null)
+            if (string.IsNullOrWhiteSpace(valueStr))
             {
                 return null;
             }
@@ -111,9 +116,9 @@ namespace SW2URDF.URDF
                 double[] arry = new double[valueFields.Length];
                 for (int i = 0; i < valueFields.Length; i++)
                 {
-                    if (!Double.TryParse(valueFields[i], out resultDouble))
+                    if (!Double.TryParse(valueFields[i], URDFNumberStyle, URDFNumberFormat, out resultDouble))
                     {
-                        throw new Exception("Parsing failed for CSV field " + valueStr);
+                        return valueStr;
                     }
                     arry[i] = resultDouble;
                 }
@@ -121,7 +126,7 @@ namespace SW2URDF.URDF
             }
             else
             {
-                if (Double.TryParse(valueStr, out resultDouble))
+                if (Double.TryParse(valueStr, URDFNumberStyle, URDFNumberFormat, out resultDouble))
                 {
                     return resultDouble;
                 }
@@ -179,6 +184,10 @@ namespace SW2URDF.URDF
             else if (GetIsRequired())
             {
                 Value = 0.0;
+            }
+            else if (string.IsNullOrWhiteSpace(text))
+            {
+                Value = null;
             }
         }
 
