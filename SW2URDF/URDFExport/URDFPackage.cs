@@ -49,6 +49,15 @@ namespace SW2URDF.URDFExport
 
         public URDFPackage(string name, string dir)
         {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                throw new ArgumentException("Package name cannot be null or empty.", nameof(name));
+            }
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                throw new ArgumentException("Package directory cannot be null or empty.", nameof(dir));
+            }
+
             PackageName = name;
             PackageDirectory = @"package://" + name + @"/";
             MeshesDirectory = PackageDirectory + @"meshes/";
@@ -57,16 +66,14 @@ namespace SW2URDF.URDFExport
             LaunchDirectory = PackageDirectory + @"launch/";
             ConfigDirectory = PackageDirectory + @"config/";
 
-            char last = dir[dir.Length - 1];
-            dir = (last == '\\') ? dir : dir + @"\";
-            WindowsPackageDirectory = dir + name + @"\";
-            WindowsMeshesDirectory = WindowsPackageDirectory + @"meshes\";
-            WindowsRobotsDirectory = WindowsPackageDirectory + @"urdf\";
-            WindowsTexturesDirectory = WindowsPackageDirectory + @"textures\";
-            WindowsLaunchDirectory = WindowsPackageDirectory + @"launch\";
-            WindowsConfigDirectory = WindowsPackageDirectory + @"config\";
-            WindowsCMakeLists = WindowsPackageDirectory + @"CMakeLists.txt";
-            WindowsConfigYAML = WindowsConfigDirectory + @"joint_names_" + name + ".yaml";
+            WindowsPackageDirectory = Path.Combine(dir, name) + Path.DirectorySeparatorChar;
+            WindowsMeshesDirectory = Path.Combine(WindowsPackageDirectory, "meshes") + Path.DirectorySeparatorChar;
+            WindowsRobotsDirectory = Path.Combine(WindowsPackageDirectory, "urdf") + Path.DirectorySeparatorChar;
+            WindowsTexturesDirectory = Path.Combine(WindowsPackageDirectory, "textures") + Path.DirectorySeparatorChar;
+            WindowsLaunchDirectory = Path.Combine(WindowsPackageDirectory, "launch") + Path.DirectorySeparatorChar;
+            WindowsConfigDirectory = Path.Combine(WindowsPackageDirectory, "config") + Path.DirectorySeparatorChar;
+            WindowsCMakeLists = Path.Combine(WindowsPackageDirectory, "CMakeLists.txt");
+            WindowsConfigYAML = Path.Combine(WindowsConfigDirectory, "joint_names_" + name + ".yaml");
         }
 
         public void CreateDirectories()
@@ -103,12 +110,13 @@ namespace SW2URDF.URDFExport
         {
             using (StreamWriter file = new StreamWriter(WindowsCMakeLists))
             {
-                file.WriteLine("cmake_minimum_required(VERSION 2.8.3)\r\n");
-                file.WriteLine("project(" + PackageName + ")\r\n");
-                file.WriteLine("find_package(catkin REQUIRED)\r\n");
-                file.WriteLine("catkin_package()\r\n");
-                file.WriteLine("find_package(roslaunch)\r\n");
-                file.WriteLine("foreach(dir config launch meshes urdf)");
+                file.NewLine = "\n";
+                file.WriteLine("cmake_minimum_required(VERSION 3.5)\n");
+                file.WriteLine("project(" + PackageName + ")\n");
+                file.WriteLine("find_package(catkin REQUIRED)\n");
+                file.WriteLine("catkin_package()\n");
+                file.WriteLine("find_package(roslaunch)\n");
+                file.WriteLine("foreach(dir config launch meshes textures urdf)");
                 file.WriteLine("\tinstall(DIRECTORY ${dir}/");
                 file.WriteLine("\t\tDESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/${dir})");
                 file.WriteLine("endforeach(dir)");
@@ -119,13 +127,11 @@ namespace SW2URDF.URDFExport
         {
             using (StreamWriter file = new StreamWriter(WindowsConfigYAML))
             {
-                file.Write("controller_joint_names: " + "[");
-
-                foreach (String name in jointNames)
+                file.Write("controller_joint_names: [");
+                if (jointNames != null && jointNames.Length > 0)
                 {
-                    file.Write("'" + name + "', ");
+                    file.Write("'" + string.Join("', '", jointNames) + "'");
                 }
-
                 file.WriteLine("]");
             }
         }
