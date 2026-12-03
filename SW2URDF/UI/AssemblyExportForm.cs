@@ -505,10 +505,10 @@ namespace SW2URDF.UI
 
             Button buttonExportCancel = new Button
             {
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
-                Location = new Point(12, 603),
+                Anchor = buttonLinksCancel.Anchor,
+                Location = buttonLinksCancel.Location,
                 Name = "buttonExportCancel",
-                Size = new Size(75, 21),
+                Size = buttonLinksCancel.Size,
                 TabIndex = 89,
                 Text = "Cancel",
                 UseVisualStyleBackColor = true
@@ -517,10 +517,10 @@ namespace SW2URDF.UI
 
             Button buttonExportPrevious = new Button
             {
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
-                Location = new Point(509, 603),
+                Anchor = buttonLinksPrevious.Anchor,
+                Location = buttonLinksPrevious.Location,
                 Name = "buttonExportPrevious",
-                Size = new Size(75, 21),
+                Size = buttonLinksPrevious.Size,
                 TabIndex = 90,
                 Text = "< Previous",
                 UseVisualStyleBackColor = true
@@ -529,11 +529,11 @@ namespace SW2URDF.UI
 
             Button buttonExportUrdfOnly = new Button
             {
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
-                Location = new Point(759, 603),
-                Margin = new Padding(2),
+                Anchor = buttonLinksExportUrdfOnly.Anchor,
+                Location = buttonLinksExportUrdfOnly.Location,
+                Margin = buttonLinksExportUrdfOnly.Margin,
                 Name = "buttonExportUrdfOnly",
-                Size = new Size(150, 21),
+                Size = buttonLinksExportUrdfOnly.Size,
                 TabIndex = 94,
                 Text = "Export URDF Only...",
                 UseVisualStyleBackColor = true
@@ -542,10 +542,10 @@ namespace SW2URDF.UI
 
             Button buttonExportFinish = new Button
             {
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
-                Location = new Point(914, 603),
+                Anchor = buttonLinksFinish.Anchor,
+                Location = buttonLinksFinish.Location,
                 Name = "buttonExportFinish",
-                Size = new Size(150, 21),
+                Size = buttonLinksFinish.Size,
                 TabIndex = 91,
                 Text = "Export URDF and Meshes...",
                 UseVisualStyleBackColor = true
@@ -562,10 +562,9 @@ namespace SW2URDF.UI
 
             Controls.Add(panelExportSettings);
 
-            // Repurpose buttonLinksFinish to act as "Next >" and hide buttonLinksExportUrdfOnly
+            // Repurpose buttonLinksFinish to act as "Next >" while preserving its DPI-scaled bounds
             buttonLinksFinish.Text = "Next >";
-            buttonLinksFinish.Size = new Size(75, 21);
-            buttonLinksFinish.Location = new Point(989, 603);
+            buttonLinksFinish.Visible = true;
             buttonLinksExportUrdfOnly.Visible = false;
 
             UpdatePathPreview();
