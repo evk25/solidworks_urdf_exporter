@@ -88,6 +88,18 @@ namespace SW2URDF.Utilities
 
         public static double[] ClosestPointOnLineToPoint(double[] point, double[] line, double[] pointOnLine)
         {
+            if (point == null)
+            {
+                throw new ArgumentNullException(nameof(point));
+            }
+            if (line == null)
+            {
+                throw new ArgumentNullException(nameof(line));
+            }
+            if (pointOnLine == null)
+            {
+                throw new ArgumentNullException(nameof(pointOnLine));
+            }
             if (point.Length != line.Length || point.Length != pointOnLine.Length)
             {
                 throw new Exception("Points and line vectors are not the same length");
@@ -99,6 +111,10 @@ namespace SW2URDF.Utilities
             {
                 denominator += line[i] * line[i];
                 numerator += line[i] * (point[i] - pointOnLine[i]);
+            }
+            if (denominator < 1e-12)
+            {
+                return (double[])pointOnLine.Clone();
             }
             double k = numerator / denominator;
             double[] result = new double[point.Length];
@@ -113,28 +129,65 @@ namespace SW2URDF.Utilities
             double xMin, double xMax, double yMin, double yMax, double zMin, double zMax,
             double[] line, double[] pointOnLine)
         {
-            if (pointOnLine[0] > xMin &&
-                pointOnLine[0] < xMax &&
-                pointOnLine[1] > yMin &&
-                pointOnLine[1] < yMax &&
-                pointOnLine[2] > zMin &&
-                pointOnLine[2] < zMax)
+            if (line == null)
             {
-                return pointOnLine;
+                throw new ArgumentNullException(nameof(line));
             }
-            double[] point1 =
-                ClosestPointOnLineToPoint(new double[] { xMax, yMax, zMax }, line, pointOnLine);
-            double[] point2 =
-                ClosestPointOnLineToPoint(new double[] { xMin, yMin, zMin }, line, pointOnLine);
+            if (pointOnLine == null)
+            {
+                throw new ArgumentNullException(nameof(pointOnLine));
+            }
+            if (line.Length < 3 || pointOnLine.Length < 3)
+            {
+                throw new ArgumentException("Line and pointOnLine must have at least 3 elements.");
+            }
 
-            if (Distance2(pointOnLine, point1) < Distance2(pointOnLine, point2))
+            if (pointOnLine[0] >= xMin &&
+                pointOnLine[0] <= xMax &&
+                pointOnLine[1] >= yMin &&
+                pointOnLine[1] <= yMax &&
+                pointOnLine[2] >= zMin &&
+                pointOnLine[2] <= zMax)
             {
-                return point1;
+                return (double[])pointOnLine.Clone();
             }
-            else
+
+            double[] xs = { xMin, xMax };
+            double[] ys = { yMin, yMax };
+            double[] zs = { zMin, zMax };
+
+            double[] bestPoint = null;
+            double bestBoxDist = double.PositiveInfinity;
+            double bestStartDist = double.PositiveInfinity;
+
+            foreach (double x in xs)
             {
-                return point2;
+                foreach (double y in ys)
+                {
+                    foreach (double z in zs)
+                    {
+                        double[] candidate = ClosestPointOnLineToPoint(new double[] { x, y, z }, line, pointOnLine);
+                        double[] clamped = new double[]
+                        {
+                            Envelope(candidate[0], xMin, xMax),
+                            Envelope(candidate[1], yMin, yMax),
+                            Envelope(candidate[2], zMin, zMax)
+                        };
+                        double boxDist = Distance2(candidate, clamped);
+                        double startDist = Distance2(pointOnLine, candidate);
+
+                        if (boxDist < bestBoxDist - 1e-12 ||
+                            (Math.Abs(boxDist - bestBoxDist) <= 1e-12 && startDist < bestStartDist))
+                        {
+                            bestBoxDist = boxDist;
+                            bestStartDist = startDist;
+                            bestPoint = candidate;
+                        }
+                    }
+                }
             }
+
+            return bestPoint;
         }
 
        public static double[] GetXYZ(Matrix<double> m)
@@ -146,17 +199,18 @@ namespace SW2URDF.Utilities
 
         public static double[] GetXYZ(MathTransform transform)
         {
-            double[] XYZ = new double[3];
-            XYZ[0] = transform.ArrayData[9];
-            XYZ[1] = transform.ArrayData[10];
-            XYZ[2] = transform.ArrayData[11];
-            return XYZ;
+            if (transform == null)
+            {
+                throw new ArgumentNullException(nameof(transform));
+            }
+            double[] data = (double[])transform.ArrayData;
+            return new double[] { data[9], data[10], data[11] };
         }
 
         public static double[] GetRPY(Matrix<double> m)
         {
             double roll, pitch, yaw;
-            if (Math.Abs(m[2, 0]) >= 1.0)
+            if (Math.Abs(m[2, 0]) >= 1.0 - 1e-12)
             {
                 // Gimbal Lock
                 pitch = -Math.Asin(Math.Sign(m[2, 0]) * 1.0);
@@ -165,7 +219,8 @@ namespace SW2URDF.Utilities
             }
             else
             {
-                pitch = -Math.Asin(m[2, 0]);
+                double clamped = Math.Max(-1.0, Math.Min(1.0, m[2, 0]));
+                pitch = -Math.Asin(clamped);
                 roll = Math.Atan2(m[2, 1], m[2, 2]);
                 yaw = Math.Atan2(m[1, 0], m[0, 0]);
             }
@@ -219,12 +274,17 @@ namespace SW2URDF.Utilities
 
         public static Matrix GetRotationMatrix(MathTransform transform)
         {
+            if (transform == null)
+            {
+                throw new ArgumentNullException(nameof(transform));
+            }
+            double[] data = (double[])transform.ArrayData;
             Matrix rot = new DenseMatrix(3);
             for (int i = 0; i < 3; i++)
             {
                 for (int j = 0; j < 3; j++)
                 {
-                    rot.At(i, j, transform.ArrayData[i + 3 * j]);
+                    rot.At(i, j, data[i + 3 * j]);
                 }
             }
 
@@ -233,45 +293,71 @@ namespace SW2URDF.Utilities
 
         public static Matrix<double> GetTransformation(MathTransform transform)
         {
+            if (transform == null)
+            {
+                throw new ArgumentNullException(nameof(transform));
+            }
+            double[] data = (double[])transform.ArrayData;
             Matrix<double> m = new DenseMatrix(4);
 
-            m[0, 0] = transform.ArrayData[0];
-            m[1, 0] = transform.ArrayData[1];
-            m[2, 0] = transform.ArrayData[2];
-            m[0, 1] = transform.ArrayData[3];
-            m[1, 1] = transform.ArrayData[4];
-            m[2, 1] = transform.ArrayData[5];
-            m[0, 2] = transform.ArrayData[6];
-            m[1, 2] = transform.ArrayData[7];
-            m[2, 2] = transform.ArrayData[8];
+            m[0, 0] = data[0];
+            m[1, 0] = data[1];
+            m[2, 0] = data[2];
+            m[0, 1] = data[3];
+            m[1, 1] = data[4];
+            m[2, 1] = data[5];
+            m[0, 2] = data[6];
+            m[1, 2] = data[7];
+            m[2, 2] = data[8];
 
-            m[0, 3] = transform.ArrayData[9];
-            m[1, 3] = transform.ArrayData[10];
-            m[2, 3] = transform.ArrayData[11];
-            m[3, 3] = transform.ArrayData[12];
+            m[0, 3] = data[9];
+            m[1, 3] = data[10];
+            m[2, 3] = data[11];
+            m[3, 3] = 1.0;
             return m;
         }
 
         public static double[] PNorm(double[] array, double power)
         {
-            double magnitude = 0;
-            for (int i = 0; i < array.Length; i++)
+            if (array == null)
             {
-                magnitude += Math.Pow(array[i], power);
+                throw new ArgumentNullException(nameof(array));
+            }
+            if (power <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(power), "Power must be greater than zero.");
+            }
+            double[] result = (double[])array.Clone();
+            double magnitude = 0;
+            for (int i = 0; i < result.Length; i++)
+            {
+                magnitude += Math.Pow(Math.Abs(result[i]), power);
             }
             if (magnitude != 0)
             {
-                magnitude = Math.Pow(magnitude, 1 / power);
-                for (int i = 0; i < array.Length; i++)
+                magnitude = Math.Pow(magnitude, 1.0 / power);
+                for (int i = 0; i < result.Length; i++)
                 {
-                    array[i] /= magnitude;
+                    result[i] /= magnitude;
                 }
             }
-            return array;
+            return result;
         }
 
         public static double Distance2(double[] array1, double[] array2)
         {
+            if (array1 == null)
+            {
+                throw new ArgumentNullException(nameof(array1));
+            }
+            if (array2 == null)
+            {
+                throw new ArgumentNullException(nameof(array2));
+            }
+            if (array1.Length != array2.Length)
+            {
+                throw new ArgumentException("Arrays must have the same length.");
+            }
             double sqrdmag = 0;
             for (int i = 0; i < array1.Length; i++)
             {
