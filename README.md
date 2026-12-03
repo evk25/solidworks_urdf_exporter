@@ -68,7 +68,7 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 | **2. Core Math, Utilities & Legacy Loading** | `b783d4a`, `71fb294` | Independent fixes to `MathOPS`, `Logger`, `Version`, and `SerialNode`. |
 | **3. URDF Model, XML/ROS Writers, CSV & Package Generation** | `64e6739`, `2ed4e5d`, `8b32adf`, `0e330cc`, `357af42`, `9c65884` | `64e6739` introduces `Inertia.SetInertiaTensor` (used by `50d4896`). |
 | **4. Export Pipeline, Sub-Assembly STLs, Inertials & Joint Axes** | `690c2db`, `50d4896`, `07c09ee`, `6a9a1ac`, `49ce6d7`, `e6183c6` | `50d4896` depends on `64e6739` (`SetInertiaTensor`) and `690c2db` (`ExpandComponentsWithDescendants`); `07c09ee`, `6a9a1ac`, `49ce6d7`, and `e6183c6` refine inertials and joint axes. |
-| **5. SolidWorks Add-in, PropertyManager, WinForms & WPF Merge UI** | `fbcc844`, `0353472`, `7a6690e`, `a9abefb`, `760b0fb`, `2cca6bd` | UI, PropertyManager lifecycle/layout, TreeNode font disposal safety, lightweight component resolution, and SW26 `DestroyNotify2` event updates. |
+| **5. SolidWorks Add-in, PropertyManager, WinForms & WPF Merge UI** | `fbcc844`, `0353472`, `7a6690e`, `a9abefb`, `760b0fb`, `2cca6bd`, `e58b7e0` | UI, PropertyManager lifecycle/layout, TreeNode font disposal safety, Link page save-before-populate fix, lightweight component resolution, and SW26 `DestroyNotify2` event updates. |
 | **6. Dedicated Collision Mesh Selection (`*_collision.STL`)** | `cf67d05`, `1fa8f2c`, `20179fd` | Optional per-link Collision Components selector in PropertyManager, `"Use selection geometry for collider"` toggle, Envelope collider export support, and `<collision>` omission when empty (builds on `50d4896` and `7a6690e`). |
 
 ---
@@ -210,4 +210,9 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 - Adds `includeEnvelopes` option to `ExpandComponentsWithDescendants`, enabled for explicit custom collision exports so simplified collider parts marked as SolidWorks Envelopes (excluded from assembly mass properties and BOM) are not filtered out.
 - Temporarily disables Envelope state via `CompConfigProperties6` around `SaveAs3` and restores it in `finally`, with a direct single-component `ModelDoc2.Extension.SaveAs3` + frame-transform fallback if SolidWorks still emits a 0-triangle STL (e.g. for nested/virtual subassembly envelopes).
 - Logs explicit warnings if no exportable components are found or if an exported STL has 0 triangles (`<= 84` bytes).
+
+#### 27. `e58b7e0` — `fix(ui): avoid overwriting unpopulated link properties on Link page export`
+- **Files:** `SW2URDF/UI/AssemblyExportForm.cs`
+- Explicitly selects and populates `base_link` when transitioning from the Joint Properties page to the Link Properties page (`ButtonJointNextClick`).
+- Uses `previouslySelectedNode` (instead of `treeViewLinkProperties.SelectedNode`) in `FinishExport()` and `ButtonLinksPreviousClick()` so clicking Export without clicking a node in the Link tree can never save blank property boxes / default white color over an unpopulated link (which previously wiped the last-selected joint's link inertial and color).
 
