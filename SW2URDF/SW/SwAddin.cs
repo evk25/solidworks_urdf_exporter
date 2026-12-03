@@ -29,6 +29,8 @@ using SW2URDF.URDFExport;
 using SW2URDF.Utilities;
 using System;
 using System.Collections;
+using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -57,6 +59,8 @@ namespace SW2URDF.SW
         #region Local Variables
 
         private int add_in_id_ = 0;
+        private int assemblyMenuID = -1;
+        private int partMenuID = -1;
 
         public const int mainCmdGroupID = 5;
         public const int mainItemID1 = 0;
@@ -107,17 +111,21 @@ namespace SW2URDF.SW
 
                 string keyname = "SOFTWARE\\SolidWorks\\Addins\\{" + t.GUID.ToString() + "}";
                 logger.Info("Registering " + keyname);
-                Microsoft.Win32.RegistryKey addinkey = hklm.CreateSubKey(keyname);
-                addinkey.SetValue(null, 0);
+                using (Microsoft.Win32.RegistryKey addinkey = hklm.CreateSubKey(keyname))
+                {
+                    addinkey.SetValue(null, 0);
 
-                addinkey.SetValue("Description", SWattr.Description);
-                addinkey.SetValue("Title", SWattr.Title);
+                    addinkey.SetValue("Description", SWattr.Description);
+                    addinkey.SetValue("Title", SWattr.Title);
+                }
 
                 keyname = "Software\\SolidWorks\\AddInsStartup\\{" + t.GUID.ToString() + "}";
                 logger.Info("Registering " + keyname);
-                addinkey = hkcu.CreateSubKey(keyname);
-                addinkey.SetValue(
-                    null, Convert.ToInt32(SWattr.LoadAtStartup), Microsoft.Win32.RegistryValueKind.DWord);
+                using (Microsoft.Win32.RegistryKey addinkey = hkcu.CreateSubKey(keyname))
+                {
+                    addinkey.SetValue(
+                        null, Convert.ToInt32(SWattr.LoadAtStartup), Microsoft.Win32.RegistryValueKind.DWord);
+                }
             }
             catch (NullReferenceException nl)
             {
@@ -144,25 +152,19 @@ namespace SW2URDF.SW
 
                 string keyname = "SOFTWARE\\SolidWorks\\Addins\\{" + t.GUID.ToString() + "}";
                 logger.Info("Unregistering " + keyname);
-                hklm.DeleteSubKey(keyname);
+                hklm.DeleteSubKey(keyname, false);
 
                 keyname = "Software\\SolidWorks\\AddInsStartup\\{" + t.GUID.ToString() + "}";
                 logger.Info("Unregistering " + keyname);
-                hkcu.DeleteSubKey(keyname);
+                hkcu.DeleteSubKey(keyname, false);
             }
             catch (NullReferenceException nl)
             {
-                logger.Error("There was a problem unregistering this dll: " + nl.Message);
-                MessageBox.Show("There was a problem unregistering this dll: \n\"" +
-                    nl.Message + "\"\nEmail your maintainer with the log file found at " +
-                    Logger.GetFileName());
+                logger.Error("There was a problem unregistering this dll: " + nl.Message, nl);
             }
             catch (Exception e)
             {
-                logger.Error("There was a problem unregistering this dll: " + e.Message);
-                MessageBox.Show("There was a problem unregistering this dll: \n\"" +
-                    e.Message + "\"\nEmail your maintainer with the log file found at " +
-                    Logger.GetFileName());
+                logger.Error("There was a problem unregistering this dll: " + e.Message, e);
             }
         }
 
@@ -195,7 +197,7 @@ namespace SW2URDF.SW
 
             //Setup callbacks
             logger.Info("Setting up callbacks");
-            SwApp.SetAddinCallbackInfo(0, this, add_in_id_);
+            SwApp.SetAddinCallbackInfo2(0, this, add_in_id_);
 
             #region Setup the Command Manager
             logger.Info("Setting up command manager");
@@ -223,10 +225,17 @@ namespace SW2URDF.SW
             RemoveCommandMgr();
             DetachEventHandlers();
 
-            Marshal.ReleaseComObject(CmdMgr);
-            CmdMgr = null;
-            Marshal.ReleaseComObject(SwApp);
-            SwApp = null;
+            if (CmdMgr != null)
+            {
+                Marshal.ReleaseComObject(CmdMgr);
+                CmdMgr = null;
+            }
+            if (SwApp != null)
+            {
+                Marshal.ReleaseComObject(SwApp);
+                SwApp = null;
+            }
+            SwEventPtr = null;
             //The addin _must_ call GC.Collect() here in order to retrieve all managed code pointers
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -245,31 +254,47 @@ namespace SW2URDF.SW
         public void AddCommandMgr()
         {
             // Do not use AddMenuItem5 here despite the obselete warning, AddMenuItem5 doesn't work
+            string addinDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? "";
             string[] images = {
-                "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\URDFExporter\\images\\ros_logo_20x20.png",
-                "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\URDFExporter\\images\\ros_logo_32x32.png",
-                "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\URDFExporter\\images\\ros_logo_40x40.png",
-                "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\URDFExporter\\images\\ros_logo_64x64.png",
-                "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\URDFExporter\\images\\ros_logo_96x96.png",
-                "C:\\Program Files\\SOLIDWORKS Corp\\SOLIDWORKS\\URDFExporter\\images\\ros_logo_128x128.png",
+                Path.Combine(addinDir, "images", "ros_logo_20x20.png"),
+                Path.Combine(addinDir, "images", "ros_logo_32x32.png"),
+                Path.Combine(addinDir, "images", "ros_logo_40x40.png"),
+                Path.Combine(addinDir, "images", "ros_logo_64x64.png"),
+                Path.Combine(addinDir, "images", "ros_logo_96x96.png"),
+                Path.Combine(addinDir, "images", "ros_logo_128x128.png"),
             };
-            int ret = SwApp.AddMenuItem5((int)swDocumentTypes_e.swDocASSEMBLY, add_in_id_, "Export as URDF@&Tools",
-                -1, "AssemblyURDFExporter", "", "Export assembly as URDF file", images);
-            if (ret < 0)
+            bool allImagesExist = true;
+            foreach (string imagePath in images)
             {
-                logger.Error("Failure to add menu item 'Export as URDF' to menu 'Tools'");
-                return;
+                if (!File.Exists(imagePath))
+                {
+                    allImagesExist = false;
+                    logger.Warn("Menu icon not found: " + imagePath);
+                }
             }
-            logger.Info("Adding Assembly export to file menu");
-            ret = SwApp.AddMenuItem5((int)swDocumentTypes_e.swDocPART, add_in_id_, "Export as URDF@&Tools",
-                -1, "PartURDFExporter", "", "Export part as URDF file", images);
-            if (ret < 0)
+            object imageList = allImagesExist ? (object)images : "";
+
+            assemblyMenuID = SwApp.AddMenuItem5((int)swDocumentTypes_e.swDocASSEMBLY, add_in_id_, "Export as URDF@&Tools",
+                -1, "AssemblyURDFExporter", "", "Export assembly as URDF file", imageList);
+            if (assemblyMenuID < 0)
             {
-                logger.Error("Failure to add menu item 'Export as URDF' to menu 'Tools'");
-                return;
+                logger.Error("Failure to add menu item 'Export as URDF' to menu 'Tools' for assemblies");
+            }
+            else
+            {
+                logger.Info("Adding Assembly export to tools menu");
             }
 
-            logger.Info("Adding Part export to file menu");
+            partMenuID = SwApp.AddMenuItem5((int)swDocumentTypes_e.swDocPART, add_in_id_, "Export as URDF@&Tools",
+                -1, "PartURDFExporter", "", "Export part as URDF file", imageList);
+            if (partMenuID < 0)
+            {
+                logger.Error("Failure to add menu item 'Export as URDF' to menu 'Tools' for parts");
+            }
+            else
+            {
+                logger.Info("Adding Part export to tools menu");
+            }
         }
 
         public int ToolbarEnableMethod()
@@ -278,10 +303,14 @@ namespace SW2URDF.SW
         }
         public void RemoveCommandMgr()
         {
-            SwApp.RemoveMenu((int)swDocumentTypes_e.swDocASSEMBLY, "Export as URDF@&File", "");
-            logger.Info("Removing assembly export from file menu");
-            SwApp.RemoveMenu((int)swDocumentTypes_e.swDocPART, "Export as URDF@&File", "");
-            logger.Info("Removing part export from file menu");
+            if (SwApp == null)
+            {
+                return;
+            }
+            SwApp.RemoveMenu((int)swDocumentTypes_e.swDocASSEMBLY, "Export as URDF@&Tools", "AssemblyURDFExporter");
+            logger.Info("Removing assembly export from tools menu");
+            SwApp.RemoveMenu((int)swDocumentTypes_e.swDocPART, "Export as URDF@&Tools", "PartURDFExporter");
+            logger.Info("Removing part export from tools menu");
         }
 
         #endregion UI Methods
@@ -291,27 +320,67 @@ namespace SW2URDF.SW
         public void SetupAssemblyExporter()
         {
             ModelDoc2 modeldoc = SwApp.ActiveDoc;
-            logger.Info("Assembly export called for file " + modeldoc.GetTitle());
-            bool saveAndRebuild = false;
-            if (modeldoc.GetSaveFlag())
+            if (modeldoc == null)
             {
-                saveAndRebuild = true;
+                return;
+            }
+            logger.Info("Assembly export called for file " + modeldoc.GetTitle());
+            bool needsRebuild = modeldoc.Extension.NeedsRebuild2 !=
+                (int)swModelRebuildStatus_e.swModelRebuildStatus_FullyRebuilt;
+            bool needsSave = modeldoc.GetSaveFlag();
+            if (needsSave)
+            {
                 logger.Info("Save is required");
             }
-            else if (modeldoc.Extension.NeedsRebuild2 !=
-                (int)swModelRebuildStatus_e.swModelRebuildStatus_FullyRebuilt)
+            if (needsRebuild)
             {
-                saveAndRebuild = true;
                 logger.Info("A rebuild is required");
             }
-            if (saveAndRebuild ||
+            bool saveAndRebuild = needsRebuild || needsSave;
+            if (!saveAndRebuild ||
                 MessageBox.Show("The SW to URDF exporter requires saving and/or rebuilding before continuing",
                 "Save and rebuild document?", MessageBoxButtons.YesNo) == DialogResult.Yes)
             {
-                int options = (int)swSaveAsOptions_e.swSaveAsOptions_SaveReferenced |
+                if (saveAndRebuild)
+                {
+                    if (needsRebuild)
+                    {
+                        logger.Info("Rebuilding assembly");
+                        modeldoc.ForceRebuild3(false);
+                    }
+                    int options = (int)swSaveAsOptions_e.swSaveAsOptions_SaveReferenced |
                         (int)swSaveAsOptions_e.swSaveAsOptions_Silent;
-                logger.Info("Saving assembly");
-                modeldoc.Save3(options, 0, 0);
+                    int errors = 0, warnings = 0;
+                    logger.Info("Saving assembly");
+                    bool saved = modeldoc.Save3(options, ref errors, ref warnings);
+                    if (!saved)
+                    {
+                        logger.Warn($"Saving assembly failed (errors: {errors}, warnings: {warnings})");
+                        MessageBox.Show("Unable to save the assembly. Please save the document manually before exporting.",
+                            "Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                }
+
+                if (modeldoc is AssemblyDoc assy && assy.GetLightWeightComponentCount() > 0)
+                {
+                    logger.Info("Resolving lightweight components before opening property manager");
+                    int resolveResult = assy.ResolveAllLightWeightComponents(true);
+                    if (resolveResult == (int)swComponentResolveStatus_e.swResolveError ||
+                        resolveResult == (int)swComponentResolveStatus_e.swResolveNotPerformed)
+                    {
+                        logger.Warn("Resolving lightweight components failed before opening property manager (status: " + resolveResult + ")");
+                        MessageBox.Show("Resolving lightweight components failed. In order to export to URDF, " +
+                            "this tool needs all components to be resolved. Try resolving " +
+                            "lightweight components manually before attempting to export again.");
+                        return;
+                    }
+                    if (resolveResult == (int)swComponentResolveStatus_e.swResolveAbortedByUser)
+                    {
+                        logger.Warn("Lightweight component resolution was aborted by user");
+                        return;
+                    }
+                }
 
                 logger.Info("Opening property manager");
                 SetupPropertyManager();
@@ -350,17 +419,37 @@ namespace SW2URDF.SW
         {
             logger.Info("Part export called");
             ModelDoc2 modeldoc = SwApp.ActiveDoc;
-            if ((modeldoc.Extension.NeedsRebuild2 == 0) ||
-                MessageBox.Show("Save and rebuild document?",
-                "The SW to URDF exporter requires saving before continuing",
+            if (modeldoc == null)
+            {
+                return;
+            }
+            bool needsRebuild = modeldoc.Extension.NeedsRebuild2 !=
+                (int)swModelRebuildStatus_e.swModelRebuildStatus_FullyRebuilt;
+            bool needsSave = modeldoc.GetSaveFlag();
+            bool saveAndRebuild = needsRebuild || needsSave;
+            if (!saveAndRebuild ||
+                MessageBox.Show("The SW to URDF exporter requires saving before continuing",
+                "Save and rebuild document?",
                 MessageBoxButtons.YesNo) == DialogResult.Yes)
             {
-                if (modeldoc.Extension.NeedsRebuild2 != 0)
+                if (saveAndRebuild)
                 {
+                    if (needsRebuild)
+                    {
+                        modeldoc.ForceRebuild3(false);
+                    }
                     int options = (int)swSaveAsOptions_e.swSaveAsOptions_SaveReferenced |
                         (int)swSaveAsOptions_e.swSaveAsOptions_Silent;
+                    int errors = 0, warnings = 0;
                     logger.Info("Saving part");
-                    modeldoc.Save3(options, 0, 0);
+                    bool saved = modeldoc.Save3(options, ref errors, ref warnings);
+                    if (!saved)
+                    {
+                        logger.Warn($"Saving part failed (errors: {errors}, warnings: {warnings})");
+                        MessageBox.Show("Unable to save the part. Please save the document manually before exporting.",
+                            "Save Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
                 }
 
                 PartExportForm exportForm = new PartExportForm((SldWorks)SwApp);
@@ -385,7 +474,11 @@ namespace SW2URDF.SW
 
         public void FlyoutCallback()
         {
-            FlyoutGroup flyGroup = CmdMgr.GetFlyoutGroup(flyoutGroupID);
+            FlyoutGroup flyGroup = CmdMgr?.GetFlyoutGroup(flyoutGroupID);
+            if (flyGroup == null)
+            {
+                return;
+            }
             flyGroup.RemoveAllCommandItems();
 
             flyGroup.AddCommandItem(
@@ -444,6 +537,10 @@ namespace SW2URDF.SW
 
         private bool DetachSwEvents()
         {
+            if (SwEventPtr == null)
+            {
+                return true;
+            }
             try
             {
                 SwEventPtr.ActiveDocChangeNotify -=
@@ -460,7 +557,7 @@ namespace SW2URDF.SW
             }
             catch (Exception e)
             {
-                logger.Error("Attaching SW events failed", e);
+                logger.Error("Detaching SW events failed", e);
                 return false;
             }
         }
@@ -538,6 +635,7 @@ namespace SW2URDF.SW
         public bool DetachEventHandlers()
         {
             DetachSwEvents();
+            SwEventPtr = null;
 
             //Close events on all currently open docs
             DocumentEventHandler docHandler;
@@ -549,7 +647,10 @@ namespace SW2URDF.SW
             foreach (ModelDoc2 key in keys)
             {
                 docHandler = (DocumentEventHandler)OpenDocs[key];
-                docHandler.DetachEventHandlers(); //This also removes the pair from the hash
+                if (docHandler != null)
+                {
+                    docHandler.DetachEventHandlers(); //This also removes the pair from the hash
+                }
                 docHandler = null;
             }
             return true;

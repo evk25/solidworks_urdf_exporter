@@ -89,7 +89,10 @@ namespace SW2URDF.SW
             foreach (ModelView key in keys)
             {
                 dView = (DocView)openModelViews[key];
-                dView.DetachEventHandlers();
+                if (dView != null)
+                {
+                    dView.DetachEventHandlers();
+                }
                 openModelViews.Remove(key);
                 dView = null;
             }
@@ -118,8 +121,7 @@ namespace SW2URDF.SW
 
         public override bool AttachEventHandlers()
         {
-            doc.DestroyNotify += new DPartDocEvents_DestroyNotifyEventHandler(OnDestroy);
-            doc.NewSelectionNotify += new DPartDocEvents_NewSelectionNotifyEventHandler(OnNewSelection);
+            doc.DestroyNotify2 += new DPartDocEvents_DestroyNotify2EventHandler(OnDestroy);
 
             ConnectModelViews();
 
@@ -128,8 +130,7 @@ namespace SW2URDF.SW
 
         public override bool DetachEventHandlers()
         {
-            doc.DestroyNotify -= new DPartDocEvents_DestroyNotifyEventHandler(OnDestroy);
-            doc.NewSelectionNotify -= new DPartDocEvents_NewSelectionNotifyEventHandler(OnNewSelection);
+            doc.DestroyNotify2 -= new DPartDocEvents_DestroyNotify2EventHandler(OnDestroy);
 
             DisconnectModelViews();
 
@@ -138,14 +139,12 @@ namespace SW2URDF.SW
         }
 
         //Event Handlers
-        public int OnDestroy()
+        public int OnDestroy(int destroyType)
         {
-            DetachEventHandlers();
-            return 0;
-        }
-
-        public static int OnNewSelection()
-        {
+            if (destroyType == (int)swDestroyNotifyType_e.swDestroyNotifyDestroy)
+            {
+                DetachEventHandlers();
+            }
             return 0;
         }
     }
@@ -164,10 +163,8 @@ namespace SW2URDF.SW
 
         public override bool AttachEventHandlers()
         {
-            doc.DestroyNotify += new DAssemblyDocEvents_DestroyNotifyEventHandler(OnDestroy);
-            doc.NewSelectionNotify += new DAssemblyDocEvents_NewSelectionNotifyEventHandler(OnNewSelection);
+            doc.DestroyNotify2 += new DAssemblyDocEvents_DestroyNotify2EventHandler(OnDestroy);
             doc.ComponentStateChangeNotify2 += new DAssemblyDocEvents_ComponentStateChangeNotify2EventHandler(ComponentStateChangeNotify2);
-            doc.ComponentStateChangeNotify += new DAssemblyDocEvents_ComponentStateChangeNotifyEventHandler(ComponentStateChangeNotify);
             doc.ComponentVisualPropertiesChangeNotify += new DAssemblyDocEvents_ComponentVisualPropertiesChangeNotifyEventHandler(ComponentVisualPropertiesChangeNotify);
             doc.ComponentDisplayStateChangeNotify += new DAssemblyDocEvents_ComponentDisplayStateChangeNotifyEventHandler(ComponentDisplayStateChangeNotify);
             ConnectModelViews();
@@ -177,10 +174,8 @@ namespace SW2URDF.SW
 
         public override bool DetachEventHandlers()
         {
-            doc.DestroyNotify -= new DAssemblyDocEvents_DestroyNotifyEventHandler(OnDestroy);
-            doc.NewSelectionNotify -= new DAssemblyDocEvents_NewSelectionNotifyEventHandler(OnNewSelection);
+            doc.DestroyNotify2 -= new DAssemblyDocEvents_DestroyNotify2EventHandler(OnDestroy);
             doc.ComponentStateChangeNotify2 -= new DAssemblyDocEvents_ComponentStateChangeNotify2EventHandler(ComponentStateChangeNotify2);
-            doc.ComponentStateChangeNotify -= new DAssemblyDocEvents_ComponentStateChangeNotifyEventHandler(ComponentStateChangeNotify);
             doc.ComponentVisualPropertiesChangeNotify -= new DAssemblyDocEvents_ComponentVisualPropertiesChangeNotifyEventHandler(ComponentVisualPropertiesChangeNotify);
             doc.ComponentDisplayStateChangeNotify -= new DAssemblyDocEvents_ComponentDisplayStateChangeNotifyEventHandler(ComponentDisplayStateChangeNotify);
             DisconnectModelViews();
@@ -190,21 +185,19 @@ namespace SW2URDF.SW
         }
 
         //Event Handlers
-        public int OnDestroy()
+        public int OnDestroy(int destroyType)
         {
-            DetachEventHandlers();
-            return 0;
-        }
-
-        public static int OnNewSelection()
-        {
+            if (destroyType == (int)swDestroyNotifyType_e.swDestroyNotifyDestroy)
+            {
+                DetachEventHandlers();
+            }
             return 0;
         }
 
         //attach events to a component if it becomes resolved
         protected int ComponentStateChange(object componentModel, short newCompState)
         {
-            ModelDoc2 modDoc = (ModelDoc2)componentModel;
+            ModelDoc2 modDoc = componentModel as ModelDoc2;
             swComponentSuppressionState_e newState = (swComponentSuppressionState_e)newCompState;
 
             switch (newState)
@@ -250,25 +243,22 @@ namespace SW2URDF.SW
             return ComponentStateChange(componentModel, newCompState);
         }
 
-        private int ComponentStateChangeNotify(object componentModel, short oldCompState, short newCompState)
-        {
-            return ComponentStateChange(componentModel, newCompState);
-        }
-
         private int ComponentDisplayStateChangeNotify(object swObject)
         {
-            Component2 component = (Component2)swObject;
-            ModelDoc2 modDoc = (ModelDoc2)component.GetModelDoc();
-
-            return ComponentStateChange(modDoc);
+            if (swObject is Component2 component)
+            {
+                return ComponentStateChange(component.GetModelDoc2());
+            }
+            return 0;
         }
 
         private int ComponentVisualPropertiesChangeNotify(object swObject)
         {
-            Component2 component = (Component2)swObject;
-            ModelDoc2 modDoc = (ModelDoc2)component.GetModelDoc();
-
-            return ComponentStateChange(modDoc);
+            if (swObject is Component2 component)
+            {
+                return ComponentStateChange(component.GetModelDoc2());
+            }
+            return 0;
         }
     }
 
@@ -284,8 +274,7 @@ namespace SW2URDF.SW
 
         public override bool AttachEventHandlers()
         {
-            doc.DestroyNotify += new DDrawingDocEvents_DestroyNotifyEventHandler(OnDestroy);
-            doc.NewSelectionNotify += new DDrawingDocEvents_NewSelectionNotifyEventHandler(OnNewSelection);
+            doc.DestroyNotify2 += new DDrawingDocEvents_DestroyNotify2EventHandler(OnDestroy);
 
             ConnectModelViews();
 
@@ -294,8 +283,7 @@ namespace SW2URDF.SW
 
         public override bool DetachEventHandlers()
         {
-            doc.DestroyNotify -= new DDrawingDocEvents_DestroyNotifyEventHandler(OnDestroy);
-            doc.NewSelectionNotify -= new DDrawingDocEvents_NewSelectionNotifyEventHandler(OnNewSelection);
+            doc.DestroyNotify2 -= new DDrawingDocEvents_DestroyNotify2EventHandler(OnDestroy);
 
             DisconnectModelViews();
 
@@ -304,14 +292,12 @@ namespace SW2URDF.SW
         }
 
         //Event Handlers
-        public int OnDestroy()
+        public int OnDestroy(int destroyType)
         {
-            DetachEventHandlers();
-            return 0;
-        }
-
-        public static int OnNewSelection()
-        {
+            if (destroyType == (int)swDestroyNotifyType_e.swDestroyNotifyDestroy)
+            {
+                DetachEventHandlers();
+            }
             return 0;
         }
     }
@@ -330,20 +316,18 @@ namespace SW2URDF.SW
         public bool AttachEventHandlers()
         {
             mView.DestroyNotify2 += new DModelViewEvents_DestroyNotify2EventHandler(OnDestroy);
-            mView.RepaintNotify += new DModelViewEvents_RepaintNotifyEventHandler(OnRepaint);
             return true;
         }
 
         public bool DetachEventHandlers()
         {
             mView.DestroyNotify2 -= new DModelViewEvents_DestroyNotify2EventHandler(OnDestroy);
-            mView.RepaintNotify -= new DModelViewEvents_RepaintNotifyEventHandler(OnRepaint);
             parent.DetachModelViewEventHandler(mView);
             return true;
         }
 
         //EventHandlers
-        public static int OnDestroy(int destroyType)
+        public int OnDestroy(int destroyType)
         {
             switch (destroyType)
             {
@@ -351,16 +335,12 @@ namespace SW2URDF.SW
                     return 0;
 
                 case (int)swDestroyNotifyType_e.swDestroyNotifyDestroy:
+                    DetachEventHandlers();
                     return 0;
 
                 default:
                     return 0;
             }
-        }
-
-        public static int OnRepaint(int repaintType)
-        {
-            return 0;
         }
     }
 }
