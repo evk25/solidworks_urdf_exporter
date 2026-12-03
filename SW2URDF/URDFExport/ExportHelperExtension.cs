@@ -442,7 +442,8 @@ namespace SW2URDF.URDFExport
             }
             foreach (Component2 comp in components)
             {
-                if (comp == null || comp.IsSuppressed() || comp.IsEnvelope())
+                if (comp == null || comp.IsSuppressed() || comp.IsEnvelope() ||
+                    comp.Visible == (int)swComponentVisibilityState_e.swComponentHidden)
                 {
                     continue;
                 }
@@ -453,7 +454,7 @@ namespace SW2URDF.URDFExport
                 {
                     foreach (object obj in componentBodies)
                     {
-                        if (obj is Body2 body)
+                        if (obj is Body2 body && body.Visible)
                         {
                             bodies.Add(body);
                         }
