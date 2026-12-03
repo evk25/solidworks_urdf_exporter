@@ -431,27 +431,40 @@ namespace SW2URDF.UI
 
             GroupBox groupBoxOutputSettings = new GroupBox
             {
-                Location = new Point(20, 60),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Location = new Point(20, 68),
+                MinimumSize = new Size(Math.Max(600, panelLinkProperties.ClientSize.Width - 40), 0),
                 Name = "groupBoxOutputSettings",
-                Size = new Size(720, 240),
+                Padding = new Padding(16, 12, 16, 16),
                 TabIndex = 0,
                 TabStop = false,
                 Text = "Output Settings"
             };
 
+            FlowLayoutPanel outputSettingsFlow = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false
+            };
+
             Label labelUrdfName = new Label
             {
                 AutoSize = true,
-                Location = new Point(20, 35),
+                Margin = new Padding(0, 4, 0, 4),
                 Name = "labelUrdfName",
                 Text = "Final URDF / Robot Name:"
             };
 
             textBoxUrdfName = new TextBox
             {
-                Location = new Point(180, 32),
+                Margin = new Padding(0, 0, 0, 4),
                 Name = "textBoxUrdfName",
-                Size = new Size(300, 20),
+                Size = new Size(360, 22),
                 TabIndex = 1,
                 Text = GetDefaultUrdfName()
             };
@@ -461,7 +474,7 @@ namespace SW2URDF.UI
             {
                 AutoSize = true,
                 ForeColor = System.Drawing.Color.DimGray,
-                Location = new Point(180, 56),
+                Margin = new Padding(0, 0, 0, 16),
                 Name = "labelUrdfNameNote",
                 Text = "Sets the <robot name=\"...\"> attribute in URDF and the output file (<name>.urdf)."
             };
@@ -470,9 +483,8 @@ namespace SW2URDF.UI
             {
                 AutoSize = true,
                 Checked = false,
-                Location = new Point(20, 95),
+                Margin = new Padding(0, 0, 0, 4),
                 Name = "checkBoxUseRelativePaths",
-                Size = new Size(290, 17),
                 TabIndex = 2,
                 Text = "Use relative mesh/texture paths (../meshes/...)",
                 UseVisualStyleBackColor = true
@@ -483,7 +495,7 @@ namespace SW2URDF.UI
             {
                 AutoSize = true,
                 ForeColor = System.Drawing.Color.DimGray,
-                Location = new Point(38, 118),
+                Margin = new Padding(20, 0, 0, 16),
                 Name = "labelRelativeNote",
                 Text = "When checked, URDF mesh filenames use relative paths (e.g. ../meshes/link.STL) instead of package URIs."
             };
@@ -491,17 +503,18 @@ namespace SW2URDF.UI
             labelPathPreview = new Label
             {
                 AutoSize = true,
-                Location = new Point(20, 165),
+                Margin = new Padding(0, 4, 0, 4),
                 Name = "labelPathPreview",
                 Text = "Mesh URI preview: package://robot/meshes/base_link.STL"
             };
 
-            groupBoxOutputSettings.Controls.Add(labelUrdfName);
-            groupBoxOutputSettings.Controls.Add(textBoxUrdfName);
-            groupBoxOutputSettings.Controls.Add(labelUrdfNameNote);
-            groupBoxOutputSettings.Controls.Add(checkBoxUseRelativePaths);
-            groupBoxOutputSettings.Controls.Add(labelRelativeNote);
-            groupBoxOutputSettings.Controls.Add(labelPathPreview);
+            outputSettingsFlow.Controls.Add(labelUrdfName);
+            outputSettingsFlow.Controls.Add(textBoxUrdfName);
+            outputSettingsFlow.Controls.Add(labelUrdfNameNote);
+            outputSettingsFlow.Controls.Add(checkBoxUseRelativePaths);
+            outputSettingsFlow.Controls.Add(labelRelativeNote);
+            outputSettingsFlow.Controls.Add(labelPathPreview);
+            groupBoxOutputSettings.Controls.Add(outputSettingsFlow);
 
             Button buttonExportCancel = new Button
             {
