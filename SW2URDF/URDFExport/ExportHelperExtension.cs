@@ -327,6 +327,64 @@ namespace SW2URDF.URDFExport
             return swMass.CenterOfMass as double[];
         }
 
+        private bool TryComputeInertialPropertiesWithMassProperty2(
+            Link link, List<Component2> validComponents, MathTransform jointTransform)
+        {
+            if (ActiveSWModel == null || validComponents == null || validComponents.Count == 0)
+            {
+                return false;
+            }
+
+            try
+            {
+                MassProperty2 swMass2 = ActiveSWModel.Extension.CreateMassProperty2() as MassProperty2;
+                if (swMass2 == null)
+                {
+                    return false;
+                }
+
+                swMass2.UseSystemUnits = true;
+                swMass2.IncludeHiddenBodiesOrComponents = false;
+                swMass2.SelectedItems = validComponents.Cast<object>().ToArray();
+                if (jointTransform != null)
+                {
+                    swMass2.SetCoordinateSystem(jointTransform);
+                }
+
+                if (!swMass2.Recalculate())
+                {
+                    logger.Warn("MassProperty2.Recalculate() returned false for link " + link.Name + "; falling back to body-based calculation.");
+                    return false;
+                }
+
+                double mass = swMass2.Mass;
+                double[] moment = swMass2.GetMomentOfInertia(
+                    (int)swMomentsOfInertiaReferenceFrame_e.swMomentsOfInertiaReferenceFrame_CenterOfMass) as double[];
+                double[] centerOfMass = swMass2.CenterOfMass as double[];
+
+                if (mass <= 0.0 || moment == null || moment.Length < 9)
+                {
+                    return false;
+                }
+
+                link.Inertial.Inertia.SetMomentMatrix(moment);
+                link.Inertial.Mass.Value = mass;
+                if (centerOfMass != null && centerOfMass.Length >= 3)
+                {
+                    link.Inertial.Origin.SetXYZ(centerOfMass);
+                }
+                link.Inertial.Origin.SetRPY(new double[3] { 0, 0, 0 });
+                logger.Info("Computed inertial properties (MassProperty2) for " + link.Name +
+                    ": components=" + validComponents.Count + ", mass=" + mass);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                logger.Warn("MassProperty2 calculation failed for link " + link.Name + "; falling back to body-based calculation.", ex);
+                return false;
+            }
+        }
+
         private void ComputeInertialProperties(Link link)
         {
             if (link == null)
@@ -339,16 +397,43 @@ namespace SW2URDF.URDFExport
                 return;
             }
 
-            List<Body2> bodies = GetBodies(link.SWComponents);
-            if (bodies.Count == 0)
+            List<Component2> validComponents = new List<Component2>();
+            if (link.SWComponents != null)
             {
-                logger.Warn("Link " + link.Name + " has no solid bodies; omitting inertial element unless manually specified.");
+                foreach (Component2 comp in link.SWComponents)
+                {
+                    if (comp != null && !comp.IsSuppressed() && !comp.IsEnvelope() &&
+                        comp.Visible != (int)swComponentVisibilityState_e.swComponentHidden)
+                    {
+                        validComponents.Add(comp);
+                    }
+                }
+            }
+
+            if (validComponents.Count == 0)
+            {
+                logger.Warn("Link " + link.Name + " has no visible components; omitting inertial element unless manually specified.");
                 link.Inertial?.Unset();
                 return;
             }
 
             // Get the SolidWorks MathTransform that corresponds to the child coordinate system
             MathTransform jointTransform = GetCoordinateSystemTransform(link.Joint.CoordinateSystemName);
+
+            // Prefer IMassProperty2 with Component2 SelectedItems so SolidWorks part/subassembly
+            // Override Mass Properties (mass, CoM, inertia) are respected identically to Evaluate -> Mass Properties.
+            if (TryComputeInertialPropertiesWithMassProperty2(link, validComponents, jointTransform))
+            {
+                return;
+            }
+
+            List<Body2> bodies = GetBodies(validComponents);
+            if (bodies.Count == 0)
+            {
+                logger.Warn("Link " + link.Name + " has no solid bodies; omitting inertial element unless manually specified.");
+                link.Inertial?.Unset();
+                return;
+            }
 
             double[] moment = GetComponentsMomentOfInertia(bodies, jointTransform);
             if (moment != null && moment.Length >= 9)
