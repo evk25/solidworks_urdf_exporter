@@ -58,6 +58,7 @@ namespace SW2URDF.URDFExport
         private bool pendingExport;
         private LinkNode pendingExportBaseNode;
         private bool updatingChildCountBox;
+        private bool isPopulatingSelections;
 
         public bool IsInitialized { get; private set; }
 
@@ -486,6 +487,7 @@ namespace SW2URDF.URDFExport
 
         void IPropertyManagerPage2Handler9.OnClose(int Reason)
         {
+            isPopulatingSelections = true;
             try
             {
                 if (Reason ==
@@ -570,28 +572,33 @@ namespace SW2URDF.URDFExport
 
         void IPropertyManagerPage2Handler9.OnSelectionboxListChanged(int Id, int Count)
         {
+            if (isPopulatingSelections)
+            {
+                return;
+            }
             try
             {
-                if (previouslySelectedNode?.Link != null && ActiveSWModel != null)
+                LinkNode activeNode = (Tree?.SelectedNode as LinkNode) ?? previouslySelectedNode;
+                if (activeNode?.Link != null && ActiveSWModel != null)
                 {
                     if (Id == SelectionID && PMSelection != null)
                     {
-                        if (previouslySelectedNode.Link.SWComponents == null)
+                        if (activeNode.Link.SWComponents == null)
                         {
-                            previouslySelectedNode.Link.SWComponents = new List<Component2>();
+                            activeNode.Link.SWComponents = new List<Component2>();
                         }
                         CommonSwOperations.GetSelectedComponents(
-                            ActiveSWModel, previouslySelectedNode.Link.SWComponents, PMSelection.Mark);
+                            ActiveSWModel, activeNode.Link.SWComponents, PMSelection.Mark);
                     }
                     else if (Id == CollisionSelectionID && PMSelectionCollision != null &&
-                             !previouslySelectedNode.Link.UseSelectionForCollision)
+                             !activeNode.Link.UseSelectionForCollision)
                     {
-                        if (previouslySelectedNode.Link.SWComponentsCollision == null)
+                        if (activeNode.Link.SWComponentsCollision == null)
                         {
-                            previouslySelectedNode.Link.SWComponentsCollision = new List<Component2>();
+                            activeNode.Link.SWComponentsCollision = new List<Component2>();
                         }
                         CommonSwOperations.GetSelectedComponents(
-                            ActiveSWModel, previouslySelectedNode.Link.SWComponentsCollision, PMSelectionCollision.Mark);
+                            ActiveSWModel, activeNode.Link.SWComponentsCollision, PMSelectionCollision.Mark);
                     }
                 }
             }

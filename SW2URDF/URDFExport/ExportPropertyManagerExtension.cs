@@ -526,7 +526,15 @@ namespace SW2URDF.URDFExport
         public void FillPropertyManager(LinkNode node)
         {
             PMTextBoxLinkName.Text = node.Link.Name;
-            PMNumberBoxChildCount.Value = node.Nodes.Count;
+            updatingChildCountBox = true;
+            try
+            {
+                PMNumberBoxChildCount.Value = node.Nodes.Count;
+            }
+            finally
+            {
+                updatingChildCountBox = false;
+            }
 
             bool useSelectionForCollision = node.Link.UseSelectionForCollision;
             if (PMUseSelectionForCollision != null)
@@ -535,13 +543,23 @@ namespace SW2URDF.URDFExport
             }
             UpdateCollisionSelectionVisibility(useSelectionForCollision);
 
-            //Selecting the associated link and optional collision components
-            CommonSwOperations.SelectComponents(ActiveSWModel, node.Link.SWComponents, true, PMSelection.Mark);
-            if (!useSelectionForCollision && PMSelectionCollision != null &&
-                node.Link.SWComponentsCollision != null && node.Link.SWComponentsCollision.Count > 0)
+            // Selecting the associated link and optional collision components programmatically;
+            // guard OnSelectionboxListChanged so SW's synchronous selection events do not overwrite
+            // the previous node's component list.
+            isPopulatingSelections = true;
+            try
             {
-                CommonSwOperations.SelectComponents(
-                    ActiveSWModel, node.Link.SWComponentsCollision, false, PMSelectionCollision.Mark);
+                CommonSwOperations.SelectComponents(ActiveSWModel, node.Link.SWComponents, true, PMSelection.Mark);
+                if (!useSelectionForCollision && PMSelectionCollision != null &&
+                    node.Link.SWComponentsCollision != null && node.Link.SWComponentsCollision.Count > 0)
+                {
+                    CommonSwOperations.SelectComponents(
+                        ActiveSWModel, node.Link.SWComponentsCollision, false, PMSelectionCollision.Mark);
+                }
+            }
+            finally
+            {
+                isPopulatingSelections = false;
             }
 
             //Setting joint properties
@@ -640,22 +658,30 @@ namespace SW2URDF.URDFExport
 
             if (ActiveSWModel != null && activeNode != null && activeNode.Link != null)
             {
-                if (useSelectionForCollision)
+                isPopulatingSelections = true;
+                try
                 {
-                    CommonSwOperations.SelectComponents(
-                        ActiveSWModel, activeNode.Link.SWComponents, true, PMSelection.Mark);
-                    PMSelection?.SetSelectionFocus();
-                }
-                else
-                {
-                    if (PMSelectionCollision != null &&
-                        activeNode.Link.SWComponentsCollision != null &&
-                        activeNode.Link.SWComponentsCollision.Count > 0)
+                    if (useSelectionForCollision)
                     {
                         CommonSwOperations.SelectComponents(
-                            ActiveSWModel, activeNode.Link.SWComponentsCollision, false, PMSelectionCollision.Mark);
+                            ActiveSWModel, activeNode.Link.SWComponents, true, PMSelection.Mark);
+                        PMSelection?.SetSelectionFocus();
                     }
-                    PMSelectionCollision?.SetSelectionFocus();
+                    else
+                    {
+                        if (PMSelectionCollision != null &&
+                            activeNode.Link.SWComponentsCollision != null &&
+                            activeNode.Link.SWComponentsCollision.Count > 0)
+                        {
+                            CommonSwOperations.SelectComponents(
+                                ActiveSWModel, activeNode.Link.SWComponentsCollision, false, PMSelectionCollision.Mark);
+                        }
+                        PMSelectionCollision?.SetSelectionFocus();
+                    }
+                }
+                finally
+                {
+                    isPopulatingSelections = false;
                 }
             }
         }
