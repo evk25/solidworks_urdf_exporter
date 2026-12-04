@@ -451,7 +451,7 @@ namespace SW2URDF.URDFExport
         }
 
         // When the selected node is changed, the previously active node needs to be saved
-        public void SaveActiveNode()
+        public void SaveActiveNode(bool includeSelections = true)
         {
             if (previouslySelectedNode != null)
             {
@@ -472,16 +472,19 @@ namespace SW2URDF.URDFExport
                 {
                     previouslySelectedNode.Link.UseSelectionForCollision = PMUseSelectionForCollision.Checked;
                 }
-                CommonSwOperations.GetSelectedComponents(
-                    ActiveSWModel, previouslySelectedNode.Link.SWComponents, PMSelection.Mark);
-                if (previouslySelectedNode.Link.SWComponentsCollision == null)
-                {
-                    previouslySelectedNode.Link.SWComponentsCollision = new List<Component2>();
-                }
-                if (PMSelectionCollision != null && !previouslySelectedNode.Link.UseSelectionForCollision)
+                if (includeSelections)
                 {
                     CommonSwOperations.GetSelectedComponents(
-                        ActiveSWModel, previouslySelectedNode.Link.SWComponentsCollision, PMSelectionCollision.Mark);
+                        ActiveSWModel, previouslySelectedNode.Link.SWComponents, PMSelection.Mark);
+                    if (previouslySelectedNode.Link.SWComponentsCollision == null)
+                    {
+                        previouslySelectedNode.Link.SWComponentsCollision = new List<Component2>();
+                    }
+                    if (PMSelectionCollision != null && !previouslySelectedNode.Link.UseSelectionForCollision)
+                    {
+                        CommonSwOperations.GetSelectedComponents(
+                            ActiveSWModel, previouslySelectedNode.Link.SWComponentsCollision, PMSelectionCollision.Mark);
+                    }
                 }
             }
         }
@@ -643,12 +646,16 @@ namespace SW2URDF.URDFExport
                         ActiveSWModel, activeNode.Link.SWComponents, true, PMSelection.Mark);
                     PMSelection?.SetSelectionFocus();
                 }
-                else if (PMSelectionCollision != null &&
-                    activeNode.Link.SWComponentsCollision != null &&
-                    activeNode.Link.SWComponentsCollision.Count > 0)
+                else
                 {
-                    CommonSwOperations.SelectComponents(
-                        ActiveSWModel, activeNode.Link.SWComponentsCollision, false, PMSelectionCollision.Mark);
+                    if (PMSelectionCollision != null &&
+                        activeNode.Link.SWComponentsCollision != null &&
+                        activeNode.Link.SWComponentsCollision.Count > 0)
+                    {
+                        CommonSwOperations.SelectComponents(
+                            ActiveSWModel, activeNode.Link.SWComponentsCollision, false, PMSelectionCollision.Mark);
+                    }
+                    PMSelectionCollision?.SetSelectionFocus();
                 }
             }
         }

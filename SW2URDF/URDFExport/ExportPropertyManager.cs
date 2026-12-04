@@ -57,6 +57,7 @@ namespace SW2URDF.URDFExport
         private Font fontBold;
         private bool pendingExport;
         private LinkNode pendingExportBaseNode;
+        private bool updatingChildCountBox;
 
         public bool IsInitialized { get; private set; }
 
@@ -493,7 +494,7 @@ namespace SW2URDF.URDFExport
                     logger.Info("Configuration canceled");
                     pendingExport = false;
                     pendingExportBaseNode = null;
-                    SaveActiveNode();
+                    SaveActiveNode(includeSelections: false);
                 }
                 else if (Reason ==
                     (int)swPropertyManagerPageCloseReasons_e.swPropertyManagerPageClose_Okay)
@@ -504,7 +505,7 @@ namespace SW2URDF.URDFExport
                     // selection box would wipe the currently selected link's components.
                     if (!pendingExport)
                     {
-                        SaveActiveNode();
+                        SaveActiveNode(includeSelections: false);
                     }
                     if (ActiveSWModel != null && Tree != null && Tree.Nodes.Count > 0)
                     {
@@ -547,6 +548,10 @@ namespace SW2URDF.URDFExport
         {
             try
             {
+                if (updatingChildCountBox)
+                {
+                    return;
+                }
                 if (Id == NumBoxChildCountID && Tree?.SelectedNode is LinkNode node)
                 {
                     CreateNewNodes(node);
@@ -565,6 +570,36 @@ namespace SW2URDF.URDFExport
 
         void IPropertyManagerPage2Handler9.OnSelectionboxListChanged(int Id, int Count)
         {
+            try
+            {
+                if (previouslySelectedNode?.Link != null && ActiveSWModel != null)
+                {
+                    if (Id == SelectionID && PMSelection != null)
+                    {
+                        if (previouslySelectedNode.Link.SWComponents == null)
+                        {
+                            previouslySelectedNode.Link.SWComponents = new List<Component2>();
+                        }
+                        CommonSwOperations.GetSelectedComponents(
+                            ActiveSWModel, previouslySelectedNode.Link.SWComponents, PMSelection.Mark);
+                    }
+                    else if (Id == CollisionSelectionID && PMSelectionCollision != null &&
+                             !previouslySelectedNode.Link.UseSelectionForCollision)
+                    {
+                        if (previouslySelectedNode.Link.SWComponentsCollision == null)
+                        {
+                            previouslySelectedNode.Link.SWComponentsCollision = new List<Component2>();
+                        }
+                        CommonSwOperations.GetSelectedComponents(
+                            ActiveSWModel, previouslySelectedNode.Link.SWComponentsCollision, PMSelectionCollision.Mark);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error("Exception caught on selection box list changed", ex);
+            }
+
             // Move focus to next selection box if right-mouse button pressed
             PMPage?.SetCursor((int)swPropertyManagerPageCursors_e.swPropertyManagerPageCursors_Advance);
         }
@@ -661,6 +696,18 @@ namespace SW2URDF.URDFExport
                     return;
                 }
                 CreateNewNodes(rightClickedNode, 1);
+                if (Tree?.SelectedNode == rightClickedNode && PMNumberBoxChildCount != null)
+                {
+                    updatingChildCountBox = true;
+                    try
+                    {
+                        PMNumberBoxChildCount.Value = rightClickedNode.Nodes.Count;
+                    }
+                    finally
+                    {
+                        updatingChildCountBox = false;
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -686,6 +733,18 @@ namespace SW2URDF.URDFExport
                 }
                 LinkNode parent = (LinkNode)rightClickedNode.Parent;
                 parent.Nodes.Remove(rightClickedNode);
+                if (Tree?.SelectedNode == parent && PMNumberBoxChildCount != null)
+                {
+                    updatingChildCountBox = true;
+                    try
+                    {
+                        PMNumberBoxChildCount.Value = parent.Nodes.Count;
+                    }
+                    finally
+                    {
+                        updatingChildCountBox = false;
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -774,7 +833,8 @@ namespace SW2URDF.URDFExport
             try
             {
                 Point targetPoint = Tree.PointToClient(new Point(e.X, e.Y));
-                LinkNode targetNode = Tree.GetNodeAt(targetPoint) as LinkNode ?? Tree.TopNode as LinkNode;
+                LinkNode targetNode = Tree.GetNodeAt(targetPoint) as LinkNode ??
+                    (Tree.Nodes.Count > 0 ? Tree.Nodes[0] as LinkNode : null);
                 LinkNode draggedNode = e.Data.GetData(typeof(LinkNode)) as LinkNode;
                 e.Effect = IsValidTreeDragDrop(draggedNode, targetNode)
                     ? DragDropEffects.Move
@@ -794,7 +854,8 @@ namespace SW2URDF.URDFExport
             try
             {
                 Point targetPoint = Tree.PointToClient(new Point(e.X, e.Y));
-                LinkNode targetNode = Tree.GetNodeAt(targetPoint) as LinkNode ?? Tree.TopNode as LinkNode;
+                LinkNode targetNode = Tree.GetNodeAt(targetPoint) as LinkNode ??
+                    (Tree.Nodes.Count > 0 ? Tree.Nodes[0] as LinkNode : null);
                 LinkNode draggedNode = e.Data.GetData(typeof(LinkNode)) as LinkNode;
                 e.Effect = IsValidTreeDragDrop(draggedNode, targetNode)
                     ? DragDropEffects.Move
@@ -815,7 +876,8 @@ namespace SW2URDF.URDFExport
             Point point = Tree.PointToClient(new Point(e.X, e.Y));
 
             // Retrieve the node at the drop location, falling back to root BEFORE validation.
-            LinkNode targetNode = Tree.GetNodeAt(point) as LinkNode ?? Tree.TopNode as LinkNode;
+            LinkNode targetNode = Tree.GetNodeAt(point) as LinkNode ??
+                (Tree.Nodes.Count > 0 ? Tree.Nodes[0] as LinkNode : null);
 
             LinkNode draggedNode = e.Data.GetData(typeof(LinkNode)) as LinkNode;
 
