@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Runtime.Serialization;
 using System.Windows.Forms;
+using System.Xml;
 
 namespace SW2URDF.URDF
 {
@@ -117,6 +119,43 @@ namespace SW2URDF.URDF
         {
             Limit.SetRequired((Type == "prismatic" || Type == "revolute"));
             return base.AreRequiredFieldsSatisfied();
+        }
+
+        public override void WriteURDF(XmlWriter writer)
+        {
+            if (!AreRequiredFieldsSatisfied())
+            {
+                throw new Exception("The required fields of the element " + ElementName + " have not been satisfied");
+            }
+
+            if (!ElementContainsData())
+            {
+                return;
+            }
+
+            writer.WriteStartElement(ElementName);
+            foreach (URDFAttribute attribute in Attributes)
+            {
+                if (attribute.Value != null)
+                {
+                    attribute.WriteURDF(writer);
+                }
+            }
+
+            foreach (URDFElement child in ChildElements)
+            {
+                if (Type == "fixed" && child == Axis)
+                {
+                    continue;
+                }
+
+                if (child.ElementContainsData())
+                {
+                    child.WriteURDF(writer);
+                }
+            }
+
+            writer.WriteEndElement();
         }
 
         public override void AppendToCSVDictionary(List<string> context, OrderedDictionary dictionary)

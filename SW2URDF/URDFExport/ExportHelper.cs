@@ -327,7 +327,12 @@ namespace SW2URDF.URDFExport
             bool useCustomCollisionComponents = !link.UseSelectionForCollision &&
                 link.SWComponentsCollision != null && link.SWComponentsCollision.Count > 0;
 
-            // Reset collision filename before export so omitted colliders never keep stale values
+            // Reset visual and collision filenames before export so failed or omitted meshes never keep stale values
+            if (link.Visual?.Geometry?.Mesh != null)
+            {
+                link.Visual.Geometry.Mesh.Filename = null;
+            }
+
             if (link.Collision?.Geometry?.Mesh != null)
             {
                 link.Collision.Geometry.Mesh.Filename = null;
