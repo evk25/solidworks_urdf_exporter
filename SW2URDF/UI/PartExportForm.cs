@@ -190,12 +190,16 @@ namespace SW2URDF.UI
                                                              "G5");
 
             Exporter.URDFRobot.BaseLink.Visual.Material.FillBoxes(comboBox_materials);
+            textBox_texture.Text = Exporter.URDFRobot.BaseLink.Visual.Material.Texture.wFilename;
 
             Exporter.URDFRobot.BaseLink.Visual.Material.Color.FillBoxes(domainUpDown_red,
                                                                      domainUpDown_green,
                                                                      domainUpDown_blue,
                                                                      domainUpDown_alpha,
                                                                      "G5");
+
+            radioButton_fine.Checked = Exporter.URDFRobot.BaseLink.STLQualityFine;
+            radioButton_course.Checked = !Exporter.URDFRobot.BaseLink.STLQualityFine;
 
             Exporter.URDFRobot.BaseLink.Inertial.Origin.FillBoxes(textBox_inertial_origin_x,
                                                                textBox_inertial_origin_y,

@@ -126,6 +126,23 @@ namespace SW2URDF.UI
             Application.ThreadException -= ExceptionHandler;
             AppDomain.CurrentDomain.UnhandledException -= UnhandledException;
             comboBoxJointType.SelectedIndexChanged -= ComboBoxJointTypeSelectedIndexChanged;
+            if (treeViewJointTree != null && treeViewJointTree.Nodes.Count > 0 && BaseNode != null)
+            {
+                isSwitchingPages = true;
+                try
+                {
+                    while (treeViewJointTree.Nodes.Count > 0)
+                    {
+                        LinkNode node = (LinkNode)treeViewJointTree.Nodes[0];
+                        treeViewJointTree.Nodes.Remove(node);
+                        BaseNode.Nodes.Add(node);
+                    }
+                }
+                finally
+                {
+                    isSwitchingPages = false;
+                }
+            }
             if (BaseNode != null)
             {
                 ChangeAllNodeFont(BaseNode, null);
@@ -247,11 +264,19 @@ namespace SW2URDF.UI
             {
                 SaveJointDataFromPropertyBoxes(previouslySelectedNode.Link.Joint);
             }
-            while (treeViewJointTree.Nodes.Count > 0)
+            isSwitchingPages = true;
+            try
             {
-                LinkNode node = (LinkNode)treeViewJointTree.Nodes[0];
-                treeViewJointTree.Nodes.Remove(node);
-                BaseNode.Nodes.Add(node);
+                while (treeViewJointTree.Nodes.Count > 0)
+                {
+                    LinkNode node = (LinkNode)treeViewJointTree.Nodes[0];
+                    treeViewJointTree.Nodes.Remove(node);
+                    BaseNode.Nodes.Add(node);
+                }
+            }
+            finally
+            {
+                isSwitchingPages = false;
             }
             SaveConfigTree(ActiveSWModel, BaseNode, true);
             Close();
@@ -289,6 +314,22 @@ namespace SW2URDF.UI
             finally
             {
                 isSwitchingPages = false;
+            }
+
+            if (treeViewJointTree.Nodes.Count > 0)
+            {
+                LinkNode initialNode = treeViewJointTree.Nodes[0] as LinkNode;
+                treeViewJointTree.SelectedNode = initialNode;
+                if (initialNode != null && previouslySelectedNode != initialNode)
+                {
+                    initialNode.NodeFont = fontBold;
+                    FillJointPropertyBoxes(initialNode.Link.Joint);
+                    previouslySelectedNode = initialNode;
+                }
+            }
+            else
+            {
+                FillBlank(jointBoxes);
             }
         }
 

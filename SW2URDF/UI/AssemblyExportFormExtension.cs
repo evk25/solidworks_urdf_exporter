@@ -547,6 +547,7 @@ namespace SW2URDF.UI
             foreach (LinkNode child in node.Nodes)
             {
                 Link childLink = CreateLinkFromLinkNode(child);
+                childLink.Parent = Link;
                 Link.Children.Add(childLink); // Recreates the children of each embedded link
             }
             return Link;
