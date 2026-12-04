@@ -66,9 +66,9 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 | :--- | :--- | :--- |
 | **1. SDK-Style `.NET 4.8` Build & Packaging** | `0b54303`, `658c9d4`, `c2c13da` | Independent build/installer modernization (`dotnet build` support, SW26 `api\redist` interops). |
 | **2. Core Math, Utilities & Legacy Loading** | `b783d4a`, `71fb294` | Independent fixes to `MathOPS`, `Logger`, `Version`, and `SerialNode`. |
-| **3. URDF Model, XML/ROS Writers, CSV & Package Generation** | `64e6739`, `2ed4e5d`, `8b32adf`, `0e330cc`, `357af42`, `9c65884` | `64e6739` introduces `Inertia.SetInertiaTensor` (used by `50d4896`). |
+| **3. URDF Model, XML/ROS Writers, CSV & Package Generation** | `64e6739`, `2ed4e5d`, `8b32adf`, `0e330cc`, `357af42`, `9c65884`, `a6eff11` | `64e6739` introduces `Inertia.SetInertiaTensor` (used by `50d4896`); `a6eff11` omits `<axis>` on fixed joints and clears stale visual mesh filenames. |
 | **4. Export Pipeline, Sub-Assembly STLs, Inertials & Joint Axes** | `690c2db`, `50d4896`, `07c09ee`, `6a9a1ac`, `49ce6d7`, `e6183c6` | `50d4896` depends on `64e6739` (`SetInertiaTensor`) and `690c2db` (`ExpandComponentsWithDescendants`); `07c09ee`, `6a9a1ac`, `49ce6d7`, and `e6183c6` refine inertials and joint axes. |
-| **5. SolidWorks Add-in, PropertyManager, WinForms & WPF Merge UI** | `fbcc844`, `0353472`, `7a6690e`, `a9abefb`, `760b0fb`, `2cca6bd`, `e58b7e0`, `942caf3`, `25c3552`, `6be32d7`, `5c744ca`, `566af8a` | UI, PropertyManager lifecycle/layout/font, TreeNode font disposal safety, Joint-to-Link page-switch `AfterSelect` guard, URDF Export Settings wizard page (DPI-safe layout/buttons, relative paths & URDF name), lightweight component resolution, and SW26 `DestroyNotify2` event updates. |
+| **5. SolidWorks Add-in, PropertyManager, WinForms & WPF Merge UI** | `fbcc844`, `0353472`, `7a6690e`, `a9abefb`, `760b0fb`, `2cca6bd`, `e58b7e0`, `942caf3`, `25c3552`, `6be32d7`, `5c744ca`, `566af8a`, `49e6eea`, `6296e27` | UI, PropertyManager lifecycle/layout/font/selection safety, TreeNode font disposal safety, Joint/Link page-switch guards, URDF Export Settings wizard page, lightweight component resolution, and SW26 `DestroyNotify2` event updates. |
 | **6. Dedicated Collision Mesh Selection (`*_collision.STL`)** | `cf67d05`, `1fa8f2c`, `20179fd` | Optional per-link Collision Components selector in PropertyManager, `"Use selection geometry for collider"` toggle, Envelope collider export support, and `<collision>` omission when empty (builds on `50d4896` and `7a6690e`). |
 
 ---
@@ -238,4 +238,19 @@ The commits below sit on top of upstream base commit `882169e` (`resolve SolidWo
 - **Files:** `SW2URDF/UI/AssemblyExportForm.cs`
 - Guards `TreeViewJointtreeAfterSelect` and `TreeViewLinkPropertiesAfterSelect` with `isSwitchingPages` while transferring nodes between `treeViewJointTree` and `treeViewLinkProperties`.
 - Fixes a bug where `treeViewJointTree.Nodes.Remove(node)` fired `TreeViewJointtreeAfterSelect` for each remaining node down to the last top-level link (e.g., `rotor4_link`), leaving `previouslySelectedNode` pointing to that last link so the first `TreeViewLinkPropertiesAfterSelect` saved blank link property boxes over it (unsetting its `<inertial>` and resetting its color to white).
+
+#### 33. `49e6eea` — `fix(ui): guard Cancel/Close/Previous transitions and PartExportForm load against state loss`
+- **Files:** `SW2URDF/UI/AssemblyExportForm.cs`, `SW2URDF/UI/AssemblyExportFormExtension.cs`, `SW2URDF/UI/PartExportForm.cs`
+- Guards `Button_Joint_Cancel_Click` and `OnFormClosed` node transfers with `isSwitchingPages = true` so removing joint nodes cannot trigger cascading `AfterSelect` events or leave `BaseNode.Nodes` detached when closing via the window `X` button.
+- Re-selects and populates the first joint node in `ButtonLinksPreviousClick` so returning from Link Properties to Joint Properties never silently drops subsequent joint edits.
+- Sets `childLink.Parent = Link` in `CreateLinkFromLinkNode` and loads `Texture.wFilename` and `STLQualityFine` in `PartExportFormLoad`.
+
+#### 34. `6296e27` — `fix(export): preserve PropertyManager selections on close, sync child count, focus collider box, and fix drag root fallback`
+- **Files:** `SW2URDF/URDFExport/ExportPropertyManager.cs`, `SW2URDF/URDFExport/ExportPropertyManagerExtension.cs`
+- Syncs `SWComponents` and `SWComponentsCollision` live in `OnSelectionboxListChanged` and calls `SaveActiveNode(includeSelections: false)` in `OnClose` so closing via SolidWorks's green OK checkmark or Cancel never wipes the active link's components after SolidWorks clears selection boxes.
+- Synchronizes `PMNumberBoxChildCount` (guarded against re-entrancy) on right-click Add/Remove Child, focuses `PMSelectionCollision` when unchecking `"Use selection geometry for collider"`, and uses `Tree.Nodes[0]` instead of `Tree.TopNode` for drag-and-drop whitespace fallback.
+
+#### 35. `a6eff11` — `fix(urdf,export): omit axis element on fixed joints and clear stale visual mesh filename before export`
+- **Files:** `SW2URDF/URDF/Joint.cs`, `SW2URDF/URDFExport/ExportHelper.cs`
+- Overrides `Joint.WriteURDF` to omit `<axis>` on `fixed` joints (avoiding `<axis xyz="0 0 0" />` errors in strict URDF validators) and resets `link.Visual.Geometry.Mesh.Filename = null` before export so failed/empty visual exports never emit stale mesh references.
 
