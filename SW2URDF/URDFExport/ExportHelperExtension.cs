@@ -327,60 +327,280 @@ namespace SW2URDF.URDFExport
             return swMass.CenterOfMass as double[];
         }
 
-        private bool TryComputeInertialPropertiesWithMassProperty2(
+        private sealed class ComponentInertialContribution
+        {
+            public double Mass;
+            public double[] ComInLinkFrame;
+            public Matrix<double> InertiaAboutComInLinkFrame;
+        }
+
+        private static bool HasMassPropertyOverride(ModelDoc2 doc)
+        {
+            if (doc == null)
+            {
+                return false;
+            }
+            MassProperty mp = doc.Extension?.CreateMassProperty();
+            if (mp == null)
+            {
+                return false;
+            }
+            return mp.OverrideMass || mp.OverrideCenterOfMass || mp.OverrideMomentsOfInertia;
+        }
+
+        private static bool AnyComponentHasMassOverride(List<Component2> components)
+        {
+            if (components == null)
+            {
+                return false;
+            }
+            foreach (Component2 comp in components)
+            {
+                if (comp == null || comp.IsSuppressed() || comp.IsEnvelope() ||
+                    comp.Visible == (int)swComponentVisibilityState_e.swComponentHidden)
+                {
+                    continue;
+                }
+                if (HasMassPropertyOverride(comp.GetModelDoc2()))
+                {
+                    return true;
+                }
+                object[] children = comp.GetChildren() as object[];
+                if (children != null && children.Length > 0)
+                {
+                    List<Component2> childList = new List<Component2>();
+                    foreach (object obj in children)
+                    {
+                        if (obj is Component2 child)
+                        {
+                            childList.Add(child);
+                        }
+                    }
+                    if (AnyComponentHasMassOverride(childList))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static Matrix<double> MomentArrayToUrdfInertiaTensor(double[] moment)
+        {
+            // SolidWorks GetMomentOfInertia returns [Ixx, -Ixy, -Ixz, -Ixy, Iyy, -Iyz, -Ixz, -Iyz, Izz]
+            return DenseMatrix.OfArray(new double[,]
+            {
+                {  moment[0], -moment[1], -moment[2] },
+                { -moment[1],  moment[4], -moment[5] },
+                { -moment[2], -moment[5],  moment[8] }
+            });
+        }
+
+        private void CollectComponentInertials(
+            IEnumerable<Component2> components, Matrix<double> globalToLink,
+            List<ComponentInertialContribution> contributions)
+        {
+            if (components == null)
+            {
+                return;
+            }
+            foreach (Component2 comp in components)
+            {
+                if (comp == null || comp.IsSuppressed() || comp.IsEnvelope() ||
+                    comp.Visible == (int)swComponentVisibilityState_e.swComponentHidden)
+                {
+                    continue;
+                }
+
+                ModelDoc2 compDoc = comp.GetModelDoc2();
+                if (compDoc == null)
+                {
+                    continue;
+                }
+
+                bool hasOverride = HasMassPropertyOverride(compDoc);
+                object[] children = comp.GetChildren() as object[];
+                bool hasChildren = children != null && children.Length > 0;
+
+                // If this is a sub-assembly without a sub-assembly-level override, recurse into its children
+                // so individual child overrides and hidden children are respected.
+                if (hasChildren && !hasOverride)
+                {
+                    List<Component2> childList = new List<Component2>();
+                    foreach (object obj in children)
+                    {
+                        if (obj is Component2 child)
+                        {
+                            childList.Add(child);
+                        }
+                    }
+                    CollectComponentInertials(childList, globalToLink, contributions);
+                    continue;
+                }
+
+                MassProperty compMass = compDoc.Extension?.CreateMassProperty();
+                if (compMass == null)
+                {
+                    continue;
+                }
+                compMass.UseSystemUnits = true;
+
+                // For non-overridden parts that contain hidden solid bodies, restrict to visible bodies
+                if (!hasOverride)
+                {
+                    object[] rawBodies = comp.GetBodies3((int)swBodyType_e.swSolidBody, out _) as object[];
+                    if (rawBodies != null)
+                    {
+                        List<Body2> visibleBodies = new List<Body2>();
+                        bool hasHiddenBody = false;
+                        foreach (object obj in rawBodies)
+                        {
+                            if (obj is Body2 body)
+                            {
+                                if (body.Visible)
+                                {
+                                    visibleBodies.Add(body);
+                                }
+                                else
+                                {
+                                    hasHiddenBody = true;
+                                }
+                            }
+                        }
+                        if (hasHiddenBody)
+                        {
+                            if (visibleBodies.Count == 0)
+                            {
+                                continue;
+                            }
+                            // Compute visible-body mass in ActiveSWModel directly in the link frame
+                            MassProperty bodyMass = ActiveSWModel.Extension.CreateMassProperty();
+                            if (bodyMass != null && bodyMass.AddBodies(visibleBodies.ToArray()))
+                            {
+                                double bm = bodyMass.Mass;
+                                double[] bComGlobal = bodyMass.CenterOfMass as double[];
+                                double[] bMomentGlobal = bodyMass.GetMomentOfInertia(
+                                    (int)swMomentsOfInertiaReferenceFrame_e.swMomentsOfInertiaReferenceFrame_CenterOfMass) as double[];
+                                if (bm > 0.0 && bComGlobal != null && bComGlobal.Length >= 3 &&
+                                    bMomentGlobal != null && bMomentGlobal.Length >= 9)
+                                {
+                                    Vector<double> comVec = globalToLink * DenseVector.OfArray(new double[] { bComGlobal[0], bComGlobal[1], bComGlobal[2], 1.0 });
+                                    Matrix<double> rotG2L = globalToLink.SubMatrix(0, 3, 0, 3);
+                                    Matrix<double> iLink = rotG2L * MomentArrayToUrdfInertiaTensor(bMomentGlobal) * rotG2L.Transpose();
+                                    contributions.Add(new ComponentInertialContribution
+                                    {
+                                        Mass = bm,
+                                        ComInLinkFrame = new double[] { comVec[0], comVec[1], comVec[2] },
+                                        InertiaAboutComInLinkFrame = iLink
+                                    });
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                }
+
+                double m = compMass.Mass;
+                double[] comLocal = compMass.CenterOfMass as double[];
+                double[] momentLocal = compMass.GetMomentOfInertia(
+                    (int)swMomentsOfInertiaReferenceFrame_e.swMomentsOfInertiaReferenceFrame_CenterOfMass) as double[];
+                if (m <= 0.0 || comLocal == null || comLocal.Length < 3 ||
+                    momentLocal == null || momentLocal.Length < 9)
+                {
+                    continue;
+                }
+
+                Matrix<double> compToGlobal = comp.Transform2 != null
+                    ? MathOps.GetTransformation(comp.Transform2)
+                    : DenseMatrix.CreateIdentity(4);
+                Matrix<double> compToLink = globalToLink * compToGlobal;
+
+                Vector<double> comInLink = compToLink * DenseVector.OfArray(new double[] { comLocal[0], comLocal[1], comLocal[2], 1.0 });
+                Matrix<double> rot = compToLink.SubMatrix(0, 3, 0, 3);
+                Matrix<double> inertiaInLink = rot * MomentArrayToUrdfInertiaTensor(momentLocal) * rot.Transpose();
+
+                contributions.Add(new ComponentInertialContribution
+                {
+                    Mass = m,
+                    ComInLinkFrame = new double[] { comInLink[0], comInLink[1], comInLink[2] },
+                    InertiaAboutComInLinkFrame = inertiaInLink
+                });
+            }
+        }
+
+        private bool TryComputeInertialPropertiesWithOverrides(
             Link link, List<Component2> validComponents, MathTransform jointTransform)
         {
             if (ActiveSWModel == null || validComponents == null || validComponents.Count == 0)
             {
                 return false;
             }
+            if (!AnyComponentHasMassOverride(validComponents))
+            {
+                return false;
+            }
 
             try
             {
-                MassProperty2 swMass2 = ActiveSWModel.Extension.CreateMassProperty2() as MassProperty2;
-                if (swMass2 == null)
+                Matrix<double> globalToLink = jointTransform != null
+                    ? MathOps.GetTransformation(jointTransform).Inverse()
+                    : DenseMatrix.CreateIdentity(4);
+
+                List<ComponentInertialContribution> contributions = new List<ComponentInertialContribution>();
+                CollectComponentInertials(validComponents, globalToLink, contributions);
+                if (contributions.Count == 0)
                 {
                     return false;
                 }
 
-                swMass2.UseSystemUnits = true;
-                swMass2.IncludeHiddenBodiesOrComponents = false;
-                swMass2.SelectedItems = validComponents.Cast<object>().ToArray();
-                if (jointTransform != null)
+                double totalMass = 0.0;
+                double cx = 0.0, cy = 0.0, cz = 0.0;
+                foreach (ComponentInertialContribution c in contributions)
                 {
-                    swMass2.SetCoordinateSystem(jointTransform);
+                    totalMass += c.Mass;
+                    cx += c.Mass * c.ComInLinkFrame[0];
+                    cy += c.Mass * c.ComInLinkFrame[1];
+                    cz += c.Mass * c.ComInLinkFrame[2];
                 }
-
-                if (!swMass2.Recalculate())
-                {
-                    logger.Warn("MassProperty2.Recalculate() returned false for link " + link.Name + "; falling back to body-based calculation.");
-                    return false;
-                }
-
-                double mass = swMass2.Mass;
-                double[] moment = swMass2.GetMomentOfInertia(
-                    (int)swMomentsOfInertiaReferenceFrame_e.swMomentsOfInertiaReferenceFrame_CenterOfMass) as double[];
-                double[] centerOfMass = swMass2.CenterOfMass as double[];
-
-                if (mass <= 0.0 || moment == null || moment.Length < 9)
+                if (totalMass <= 0.0)
                 {
                     return false;
                 }
+                cx /= totalMass;
+                cy /= totalMass;
+                cz /= totalMass;
 
-                link.Inertial.Inertia.SetMomentMatrix(moment);
-                link.Inertial.Mass.Value = mass;
-                if (centerOfMass != null && centerOfMass.Length >= 3)
+                // Combine inertias at the composite CoM via the Parallel Axis Theorem:
+                // I_total = sum( I_k + m_k * (|d_k|^2 * I_3 - d_k * d_k^T) )
+                Matrix<double> totalInertia = DenseMatrix.Create(3, 3, 0.0);
+                foreach (ComponentInertialContribution c in contributions)
                 {
-                    link.Inertial.Origin.SetXYZ(centerOfMass);
+                    double dx = c.ComInLinkFrame[0] - cx;
+                    double dy = c.ComInLinkFrame[1] - cy;
+                    double dz = c.ComInLinkFrame[2] - cz;
+                    double d2 = dx * dx + dy * dy + dz * dz;
+                    Matrix<double> shift = DenseMatrix.OfArray(new double[,]
+                    {
+                        { d2 - dx * dx,    -dx * dy,    -dx * dz },
+                        {    -dy * dx, d2 - dy * dy,    -dy * dz },
+                        {    -dz * dx,    -dz * dy, d2 - dz * dz }
+                    });
+                    totalInertia += c.InertiaAboutComInLinkFrame + c.Mass * shift;
                 }
-                link.Inertial.Origin.SetRPY(new double[3] { 0, 0, 0 });
-                logger.Info("Computed inertial properties (MassProperty2) for " + link.Name +
-                    ": components=" + validComponents.Count + ", mass=" + mass);
+
+                link.Inertial.Mass.Value = totalMass;
+                link.Inertial.Origin.SetXYZ(new double[] { cx, cy, cz });
+                link.Inertial.Origin.SetRPY(new double[] { 0, 0, 0 });
+                link.Inertial.Inertia.SetInertiaTensor(totalInertia.ToRowMajorArray());
+
+                logger.Info("Computed inertial properties (with SolidWorks overrides) for " + link.Name +
+                    ": parts=" + contributions.Count + ", mass=" + totalMass);
                 return true;
             }
             catch (Exception ex)
             {
-                logger.Warn("MassProperty2 calculation failed for link " + link.Name + "; falling back to body-based calculation.", ex);
+                logger.Warn("Override-aware inertial calculation failed for link " + link.Name +
+                    "; falling back to body-based calculation.", ex);
                 return false;
             }
         }
@@ -420,9 +640,9 @@ namespace SW2URDF.URDFExport
             // Get the SolidWorks MathTransform that corresponds to the child coordinate system
             MathTransform jointTransform = GetCoordinateSystemTransform(link.Joint.CoordinateSystemName);
 
-            // Prefer IMassProperty2 with Component2 SelectedItems so SolidWorks part/subassembly
-            // Override Mass Properties (mass, CoM, inertia) are respected identically to Evaluate -> Mass Properties.
-            if (TryComputeInertialPropertiesWithMassProperty2(link, validComponents, jointTransform))
+            // If any component in this link uses SolidWorks Override Mass Properties, combine per-component
+            // v1 IMassProperty values via the Parallel Axis Theorem (safe against IMassProperty2 COM crashes).
+            if (TryComputeInertialPropertiesWithOverrides(link, validComponents, jointTransform))
             {
                 return;
             }
